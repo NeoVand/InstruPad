@@ -1,0 +1,267 @@
+import AppKit
+import SwiftUI
+
+@main struct InstruPad {
+    static func main() throws {
+        // This short-lived helper has no window, audio device or session.
+        // Wait for the old process to finish saving before opening the app.
+        let args = CommandLine.arguments
+        if args.count == 3, args[1] == "--relaunch-after", let parent = Int32(args[2]) {
+            let deadline = ProcessInfo.processInfo.systemUptime + 15
+            while getppid() == parent {
+                guard ProcessInfo.processInfo.systemUptime < deadline else { return }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            try Process.run(URL(fileURLWithPath: "/usr/bin/open"), arguments: [Bundle.main.bundlePath])
+            return
+        }
+        if CommandLine.arguments.contains("--measure") {
+            try TimingProbe.run()
+            return
+        }
+        if let index = args.firstIndex(of: "--render-aftertouch"), index + 1 < args.count {
+            try Bounce.write(
+                Bounce.aftertouchStudy(depth: args.contains("--bypass") ? 0 : 1), beats: 16, bpm: 80,
+                parameters: Scene.undertow.parameters(bpm: 80, volume: 0.66),
+                to: URL(fileURLWithPath: args[index + 1]))
+            return
+        }
+        if let index = CommandLine.arguments.firstIndex(of: "--render-expression"),
+            index + 1 < CommandLine.arguments.count
+        {
+            try Bounce.write(
+                Bounce.expressionStudy(), beats: 16, bpm: 84,
+                parameters: Scene.undertow.parameters(bpm: 84, volume: 0.74),
+                to: URL(fileURLWithPath: CommandLine.arguments[index + 1]))
+            return
+        }
+        if let index = CommandLine.arguments.firstIndex(of: "--render-neural"),
+            index + 1 < CommandLine.arguments.count
+        {
+            let depth = CommandLine.arguments.contains("--bypass") ? 0.0 : 0.90
+            try Bounce.write(
+                Bounce.undertow(depth: depth), beats: 16, bpm: 96,
+                parameters: Scene.undertow.parameters(bpm: 96, volume: 0.74),
+                to: URL(fileURLWithPath: CommandLine.arguments[index + 1]))
+            return
+        }
+        if let index = CommandLine.arguments.firstIndex(of: "--render-demo"),
+            index + 1 < CommandLine.arguments.count
+        {
+            try Bounce.write(
+                Bounce.demo, beats: 16, bpm: 96,
+                parameters: Scene.library[0].parameters(bpm: 96, volume: 0.74),
+                to: URL(fileURLWithPath: CommandLine.arguments[index + 1]))
+            return
+        }
+        let app = NSApplication.shared
+        let delegate = Application()
+        app.setActivationPolicy(.regular)
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
+    }
+}
+
+final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    let studio = Studio()
+    private var window: NSWindow!
+    private var monitor: Any?
+    private let pad = TrackpadView()
+    private var restarting = false
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let screen = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1440, height: 900)
+        let width = max(990, min(1680, screen.width - 44))
+        let height = max(620, min(screen.height - 32, width * 0.65))
+        let rect = NSRect(x: 0, y: 0, width: width, height: height)
+        let style: NSWindow.StyleMask = [.titled, .resizable, .miniaturizable, .closable, .fullSizeContentView]
+        window = NSWindow(contentRect: rect, styleMask: style, backing: .buffered, defer: false)
+        window.title = "InstruPad"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = false
+        window.isReleasedWhenClosed = false
+        window.collectionBehavior = [.fullScreenPrimary]
+        window.delegate = self
+        window.appearance = NSAppearance(named: .darkAqua)
+        let content = NSView(frame: rect)
+        window.contentView = content
+        studio.window = window
+        studio.pad = pad
+        studio.load()
+        let deck = NSHostingView(rootView: Deck(s: studio))
+        deck.sizingOptions = []
+        for view in [deck, pad] as [NSView] {
+            view.frame = content.bounds
+            view.autoresizingMask = [.width, .height]
+            content.addSubview(view)
+        }
+        pad.onSensorFrame = { [weak player = studio.player] in player?.submit($0) }
+        pad.onRawInputChanged = { [weak self] in self?.studio.rawActive = $0 }
+        pad.gestureLock.onChange = { [weak self] in self?.studio.gestureStatus = $0 }
+        window.minSize = NSSize(width: 990, height: 620)
+        window.center()
+        refreshGeometry()
+        configureMenu()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] e in
+            self?.handle(e) == true ? nil : e
+        }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        studio.audio.start()
+        studio.prepareTimbres()
+    }
+
+    private func configureMenu() {
+        let bar = NSMenu()
+        func submenu(_ name: String) -> NSMenu {
+            let item = NSMenuItem()
+            let menu = NSMenu(title: name)
+            bar.addItem(item)
+            item.submenu = menu
+            return menu
+        }
+        let app = submenu("InstruPad")
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        app.addItem(
+            withTitle: "About InstruPad \(version)",
+            action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+            keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Hide InstruPad", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: "Restart InstruPad", action: #selector(restart), keyEquivalent: "r").target = self
+        app.addItem(withTitle: "Quit InstruPad", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let file = submenu("File")
+        file.addItem(withTitle: "Export loop as WAV…", action: #selector(export), keyEquivalent: "e").target = self
+        file.addItem(withTitle: "Undo last take", action: #selector(undo), keyEquivalent: "z").target = self
+        file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let view = submenu("View")
+        view.addItem(
+            withTitle: "Toggle Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f"
+        ).keyEquivalentModifierMask = [.command, .control]
+        let help = submenu("Help")
+        help.addItem(withTitle: "Keyboard map", action: #selector(keys), keyEquivalent: "/")
+            .keyEquivalentModifierMask = []
+        help.items.last?.target = self
+        help.addItem(withTitle: "How to play", action: #selector(guide), keyEquivalent: "/").target = self
+        NSApp.mainMenu = bar
+    }
+    @objc private func undo() { studio.loop.undo() }
+    @objc private func export() { studio.export() }
+    @objc private func keys() { studio.showingKeys.toggle() }
+    @objc private func guide() { studio.showGuide() }
+
+    @MainActor @objc private func restart() {
+        guard !restarting, window.attachedSheet == nil else { return }
+        guard !studio.exporting else {
+            studio.notice = "Wait for the WAV export to finish before restarting."
+            return
+        }
+        guard let executable = Bundle.main.executableURL, Bundle.main.bundleURL.pathExtension == "app" else {
+            studio.notice = "Launch InstruPad.app to use Restart."
+            return
+        }
+        do {
+            try Process.run(executable, arguments: ["--relaunch-after", String(getpid())])
+            restarting = true
+            NSApp.terminate(nil)
+        } catch {
+            studio.notice = "Couldn’t restart InstruPad. \(error.localizedDescription)"
+        }
+    }
+
+    @MainActor private func handle(_ event: NSEvent) -> Bool {
+        guard NSApp.keyWindow === window, window.attachedSheet == nil, !(event.window?.firstResponder is NSTextView)
+        else { return false }
+        let code = event.keyCode
+        let down = event.type == .keyDown
+        studio.bendFree = event.modifierFlags.contains(.shift)
+        if event.type == .flagsChanged { return false }
+        if down && !event.modifierFlags.intersection([.command, .control, .option]).isEmpty { return false }
+        if event.isARepeat { return true }
+        // Physical US home-row positions remain playable on other input layouts.
+        if studio.playKey(code, down: down) { return true }
+        if code == 11 {
+            studio.pitchHeld = down
+            return true
+        }
+        if code == 49 {
+            studio.sustain = down
+            return true
+        }
+        guard down else { return false }
+        switch code {
+        case 36, 76: studio.performMode()
+        case 34: studio.toggleDiscovery()  // I
+        case 9 where studio.discovering: studio.audition()  // V
+        case 24 where studio.discovering, 27 where studio.discovering: studio.rateSound(code == 24)
+        case 8: studio.togglePressure()  // C
+        case 33, 30: studio.adjustPressure(code == 33 ? -5 : 5)  // [ and ]
+        case 12, 13: studio.pressureShortcut(light: code == 12)  // Q and W
+        case 29 where studio.showingPressure:
+            studio.pressureCurve = .gentle
+            studio.editingAftertouch = false
+            studio.calibrationHint = nil
+        case 53:
+            let performing = studio.capturing
+            studio.showingPressure = false
+            studio.capturing = false
+            studio.panic()
+            if studio.fullscreen && !performing { window.toggleFullScreen(nil) }
+        case 6: studio.octave(-1)
+        case 7: studio.octave(1)
+        case 123: studio.change(-1)
+        case 124: studio.change(1)
+        case 15: studio.loop.toggleRecord()
+        case 35: studio.playStop()
+        case 32: studio.undertow()
+        case 17: studio.nextProfile()
+        case 14:  // E cycles the modulation destination while the hand keeps playing.
+            studio.neural.lfoRoute = studio.neural.lfoRoute.next
+        case 45: studio.neural.enabled.toggle()
+        case 46: studio.loop.metronome.toggle()
+        case 44:
+            if event.modifierFlags.contains(.shift) { studio.showGuide() } else { studio.showingKeys.toggle() }
+        case 126: studio.volume = unit(studio.volume + 0.04)
+        case 125: studio.volume = unit(studio.volume - 0.04)
+        default: return false
+        }
+        return true
+    }
+    // Keep the physical sensor under the same screen columns, even when
+    // a window is moved off centre. Never query HID on the drag path.
+    private func alignPad() {
+        guard let window, let screen = window.screen else { return }
+        let offset = screen.frame.midX - window.frame.midX
+        if studio.padCenterOffset != offset { studio.padCenterOffset = offset }
+    }
+    @MainActor private func refreshGeometry() {
+        studio.padGeometry = PadGeometry.read(screen: window?.screen)
+        alignPad()
+    }
+    func windowDidMove(_ notification: Notification) { alignPad() }
+    func windowDidResize(_ notification: Notification) { alignPad() }
+    func windowDidChangeScreen(_ notification: Notification) { refreshGeometry() }
+    func windowDidChangeBackingProperties(_ notification: Notification) { refreshGeometry() }
+    func applicationDidChangeScreenParameters(_ notification: Notification) { refreshGeometry() }
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        refreshGeometry()
+        studio.fullscreen = true
+        if !studio.capturing { studio.performMode() }
+    }
+    func windowWillExitFullScreen(_ notification: Notification) {
+        studio.capturing = false
+        studio.release()
+    }
+    func windowDidExitFullScreen(_ notification: Notification) { studio.fullscreen = false }
+    func windowDidResignKey(_ notification: Notification) { studio.release() }
+    func applicationWillResignActive(_ notification: Notification) {
+        studio.release()
+        studio.save()
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationWillTerminate(_ notification: Notification) {
+        studio.close()
+        if let monitor { NSEvent.removeMonitor(monitor) }
+    }
+}

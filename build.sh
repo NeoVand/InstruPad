@@ -1,0 +1,37 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+
+scratch="${SWIFT_SCRATCH_PATH:-.build}"
+swift build -c release --scratch-path "$scratch"
+
+# Stage a fresh bundle so renamed assets never linger on the next build.
+mkdir -p dist
+stage="$(mktemp -d dist/.package.XXXXXXXX)"
+trap 'rm -rf "$stage"' EXIT
+app="$stage/InstruPad.app"
+contents="$app/Contents"
+mkdir -p "$contents/MacOS" "$contents/Resources"
+cp -X "$scratch/release/InstruPad" "$contents/MacOS/"
+cp -X Assets/Info.plist "$contents/"
+cp -X Assets/AppIcon.icns Assets/Ocean.metal Assets/Lagoon.jpg Assets/Current.png Tools/Neural/MetalStudy/Gesture.metal "$contents/Resources/"
+cp -RX Assets/Samples "$contents/Resources/"
+
+codesign --force --sign - --timestamp=none "$app"
+codesign --verify --strict "$app"
+if [[ "${1:-}" == "--side-by-side" ]]; then
+    # Keep an ongoing performance on its original bundle until the player quits.
+    version="$(plutil -extract CFBundleShortVersionString raw Assets/Info.plist)"
+    destination="dist/$version"
+    mkdir -p "$destination"
+    if [[ -e "$destination/InstruPad.app" ]]; then
+        echo "Build $version already exists in $destination." >&2
+        exit 1
+    fi
+    mv "$app" "$destination/"
+    printf 'Built %s/%s/InstruPad.app\n' "$PWD" "$destination"
+    exit 0
+fi
+rm -rf dist/InstruPad.app
+mv "$app" dist/
+printf 'Built %s/dist/InstruPad.app\n' "$PWD"

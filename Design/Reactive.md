@@ -1,0 +1,7 @@
+# Reactive console study
+
+[Study image](Reactive.png) generated with the built-in image generation tool. The starting reference was the native 2.1 Feedback preview. The finished instrument draws its own controls in SwiftUI. No bitmap of the mockup is loaded at runtime.
+
+## Prompt
+
+Use case: ui-mockup. Reference image is the current InstruPad macOS synth. Design a vivid, next generation, performance-reactive instrument skin. Show the complete straight-on app without cropping, same silver sculpted layout, same proportions, labels, keyboard mapping and centered ocean touch surface (dismiss Feedback popup). Bring all the dull silver knobs and grey panels to life. A beautiful La Jolla coastal palette: luminous cornflower blue, turquoise, ocean navy, chartreuse, a touch of golden coral and violet. Inspired by a high end boutique hardware synth. Show translucent colored crystal dials with metallic rims and precise segmented arcs of light displaying modulation, sculpted tinted enamel panels with rich dark ink legibility, colorful recessed LEDs, beautiful interactive illuminated faders, deep blue glass buttons, tiny glowing meter arrays. Give each family of controls its own identifiable color. Reactive water glints from playing a chord glancing across the surfaces. Strong, joyful, cool instantly visible colors. Keep it visually disciplined, deliberate and expensive. No sci-fi HUD, no rainbow gradients, no additional controls or text, no outlines outside the hardware. This is a design concept, not a graphic to apply over the UI.

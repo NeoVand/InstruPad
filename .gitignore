@@ -1,0 +1,11 @@
+.build/
+.swiftpm/
+.DS_Store
+dist/
+__pycache__/
+*.py[cod]
+*.loop
+.env
+.env.*
+*.xcuserstate
+xcuserdata/

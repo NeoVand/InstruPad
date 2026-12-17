@@ -1,0 +1,92 @@
+# InstruPad
+
+**Play a chord on your Mac trackpad. Lean into one note and let it sing.**
+
+InstruPad is a native macOS instrument for an Apple trackpad and the Mac typing keyboard. Each finger can shape its own note while your other hand plays chords, changes sounds or records a loop. The water under each note follows the contact, its pressure and its motion.
+
+[Get the Mac app](https://github.com/NeoVand/InstruPad/releases/latest) · [Build from source](#build-from-source) · [Player’s guide](Docs/Guide.md) · [Keyboard map](Docs/Images/keys.jpg) · [MPE setup](Docs/Guide.md#midi-and-touch-hardware)
+
+![InstruPad playing Undertow in D major pentatonic with three fingers on the trackpad](Docs/Images/console.jpg)
+
+## Listen to one chord
+
+[**Aftertouch on**](Docs/Audio/press.m4a?raw=true) · [**Same gestures, aftertouch off**](Docs/Audio/rest.m4a?raw=true) · [**La Jolla, with tenor sax and violin**](Docs/Audio/la-jolla.m4a?raw=true)
+
+Listen for the top note, then the middle, then the bass. In the first three seconds of the comparison, all three fingers have already reached full calibrated level. As one finger leans in, the balance of its harmonics shifts. These are offline renders of [simulated gestures](Sources/Instrument/ExpressionStudy.swift) through the same engine that runs live.
+
+## First minute
+
+1. Open InstruPad. Press **U** for Undertow and **Return** to enter full-screen Perform mode. Choose **Play Without Lock** to try it immediately.
+2. Touch the trackpad lightly. Move sideways to find notes and upward to brighten them. Start with **D major pentatonic** and **Guided**.
+3. Hold **1** on your Mac keyboard for a chord. Rock a fingertip in place to set the rhythm of its motion LFO. Add another finger and let it stay still.
+4. Press **Return** to get the pointer back. Press **C** and select **Aftertouch**. Adjust **Start**, **Peak** and **Depth** independently of the volume curve. Press **Return** to watch your fingers on the curve as you play.
+
+**Esc** silences the instrument and releases the pointer. **/** opens the playable keyboard map. **⌘R** saves and restarts the app.
+
+## How a touch becomes sound
+
+| Gesture | What you hear |
+| --- | --- |
+| Land softly, then add weight | A quiet attack grows into a sustained note. Calibrate the light and full levels with **Q** and **W** in Perform. |
+| Press deeper, then relax | Continuous aftertouch opens the harmonics of Undertow, draws out a bowed or reedy tone, or brings back the resonance of a fading pluck. |
+| Click once, then deeper | The first stage adds body. The second adds air. With Neural on in Guided or Snap, hold the deeper click and pull sideways to bend. |
+| Rock one finger | Each note tracks its own rhythm. **E** cycles through Flow, Tone, Pan and Pulse. |
+| Spread or flatten your fingertips | Contact area blends a second tone profile. Set **Hand Link** to zero for independent voices, or turn it up to let the shape of the chord influence the sound. |
+
+### Arrange a performance
+
+- **Three layers, 17 instruments.** Combine 13 synth voices with sampled tenor sax, solo violin, cello section or flute. Route layers to melody or chords, then shape the mix with echo, tempo-synced delay, reverb, drive and compression.
+- **Twelve scales.** The home row follows the notes on the water. Keys **1–7** choose in-scale chord voicings that consider the chord you just played.
+- **Gesture looper.** **R** records, **P** plays, and **←** or **→** changes the sound during playback. Export a 48 kHz, 24-bit stereo WAV with **⌘E**.
+- **Discover.** Press **I** to explore new combinations, then **V** to audition each with the same phrase. Your ratings train a local preference model that makes room for unfamiliar sounds.
+- **MPE output.** Select **InstruPad MPE** in your DAW. The lower zone uses channels 2–16 and ±48 semitones of bend. Choose **CC74 → Aftertouch** to send deeper pressure separately from initial pressure, or use vertical slide or neural timbre.
+
+<details>
+<summary><strong>See the pressure editor and keyboard shortcuts</strong></summary>
+
+![Aftertouch pressure curve with three contacts and controls for Start, Peak and Depth](Docs/Images/aftertouch.jpg)
+
+![Keyboard map showing individual notes, voiced chords and transport shortcuts](Docs/Images/keys.jpg)
+
+</details>
+
+## Build from source
+
+Use a Metal-capable Mac running **macOS 14 or later** and **Xcode 16 or newer** with the macOS 15 SDK or later. The Swift package has no external dependencies. The prepared sample bank, model weights and shaders are included.
+
+```sh
+git clone https://github.com/NeoVand/InstruPad.git
+cd InstruPad
+./build.sh
+open dist/InstruPad.app
+```
+
+The script builds for the current Mac and applies an ad hoc signature. The [prebuilt app](https://github.com/NeoVand/InstruPad/releases/latest) targets Apple silicon and is not notarized. macOS may block a downloaded copy. You can build it locally with the commands above.
+
+### Trackpad access and privacy
+
+Enhanced input uses the undocumented macOS MultitouchSupport framework during foreground performance. It estimates pressure separately for each contact from available force and footprint data. A Mac has one shared Force Touch click signal, so InstruPad assigns each click to the most likely finger. Hardware, palm rejection and OS support vary. Turn **Touch** off to use AppKit positions and shared click pressure.
+
+[Gesture Lock](Docs/Guide.md#gesture-lock) optionally uses Accessibility permission to filter desktop swipes during Perform. The instrument works without it. Audio, gesture inference, saved takes and Discover ratings stay on the Mac. MPE output is opt-in.
+
+## Inside the instrument
+
+| Component | Where to start |
+| --- | --- |
+| Trackpad, pitch and expression | [Sensor input](Sources/Instrument/Trackpad.swift) · [Hand engine](Sources/Instrument/HandEngine.swift) · [Aftertouch](Sources/Instrument/Aftertouch.swift) |
+| Real-time audio | [C++ voices](Sources/Resonator/Voice.hpp) · [Harmonic processing](Sources/Resonator/Color.hpp) · [Effects and peak protection](Sources/Resonator/Space.hpp) |
+| Gesture learning | [Training and validation](Tools/Neural/README.md) · [Discover and bend models](Tools/Neural/Practice.md) |
+| Visual design | [Metal water](Assets/Ocean.metal) · [Early sketches](Design/Explorations.md) · [Blue glass](Design/Console.md) · [Nocturne](Design/Nocturne.md) |
+
+Run the Swift and DSP checks or render your own comparison without opening the interface.
+
+```sh
+swift test -c release
+Tools/DSP/test.sh
+dist/InstruPad.app/Contents/MacOS/InstruPad --render-aftertouch dist/Aftertouch.wav
+dist/InstruPad.app/Contents/MacOS/InstruPad --render-aftertouch dist/Reference.wav --bypass
+```
+
+### Credits
+
+The acoustic voices use 99 prepared recordings from Versilian Studios’ CC0 libraries. See the [recording credits](Assets/Samples/Credits.md) and [sample preparation tools](Tools/Samples/README.md). The two pressure ranges draw inspiration from [Expressive E’s Osmose MPE mapping](https://www.expressivee.com/what-is-mpe-30) and the instrument-specific gesture assignments in [Ctrl-E](https://www.expressivee.com/200-ctrl-e). InstruPad has its own synthesis and gesture code.

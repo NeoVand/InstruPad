@@ -1,0 +1,29 @@
+{
+  "seed": 12068,
+  "examples": "Synthetic independent samples from examples()",
+  "bend_measurement": "Steady-state pitch after engagement, 2.5% to 20% pad travel",
+  "training": 32768,
+  "validation": 8192,
+  "hidden": 16,
+  "parameters": 113,
+  "features": [
+    "1-2*clickLoad",
+    "2*load-1",
+    "2*deep-1",
+    "2*areaChange",
+    "2*abs(travel)-1"
+  ],
+  "gain_mae": 0.00024298496851773294,
+  "limit_cents": 200,
+  "bend_mae_cents": 0.007166137550518093,
+  "bend_p99_cents": 0.04275728384752986,
+  "constant_gain_mae_cents": 6.634471749620072,
+  "reference_input": [
+    -0.014339535952469173,
+    -0.6961794298323052,
+    1.0,
+    0.7477538712496754,
+    0.09993588915107798
+  ],
+  "reference_gain": 0.3146157539108289
+}
