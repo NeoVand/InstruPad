@@ -4,13 +4,13 @@
 
 InstruPad is a native macOS instrument for an Apple trackpad and the Mac typing keyboard. Each finger can shape its own note while your other hand plays chords, changes sounds or records a loop. The water under each note follows the contact, its pressure and its motion.
 
-[Download from GitHub](https://github.com/NeoVand/InstruPad/releases/latest) · [Build from source](#build-from-source) · [Player’s guide](Docs/Guide.md) · [Keyboard map](Docs/Images/keys.jpg) · [MPE setup](Docs/Guide.md#midi-and-touch-hardware)
+[**Download InstruPad 2.8 for Mac**](https://github.com/NeoVand/InstruPad/releases/download/v2.8/InstruPad-2.8-Universal-Notarized.zip) · [All downloads](https://github.com/NeoVand/InstruPad/releases/latest) · [Build from source](#build-from-source) · [Player’s guide](Docs/Guide.md) · [MPE setup](Docs/Guide.md#midi-and-touch-hardware)
 
 [Support](Docs/Support.md) · [Privacy policy](Docs/Privacy.md) · [Mac App Store build and distribution](Docs/Distribution.md)
 
-**GitHub edition.** The current download for Apple silicon uses an ad hoc signature. The demos and guide below show its enhanced touch controls, including Area blend, pressure repeats and Gesture Lock.
+**Universal download.** Signed with Developer ID and notarized by Apple for Apple silicon and Intel Macs running macOS 14 or later. Unzip the file and drag InstruPad into Applications. Press **P** to hear the demo. This sandboxed edition uses the same AppKit input as the Mac App Store build. Touch the melody first, add harmony, then press through the first click to swell the melody.
 
-**Mac App Store edition.** This separate build is in preparation. It tracks each finger’s movement with AppKit and shares one Force Touch signal. Touch the melody first, add harmony, then press through the first click to swell the melody. Each edition saves its own session.
+**Enhanced input.** The original Apple silicon ZIP and Swift package include extra controls for individual pressure estimates, Area blend, pressure repeats and Gesture Lock. This experimental edition uses an ad hoc signature and saves a separate session. Some demos and the [keyboard map](Docs/Images/keys.jpg) show those controls. See the [edition guide](Docs/Support.md#which-touch-controls-are-available) before switching.
 
 ## The Last Light
 
@@ -52,12 +52,12 @@ Listen for the top note, then the middle, then the bass. In the first three seco
 
 ## First minute
 
-1. Open InstruPad. Press **U** for Undertow and **Return** to enter full-screen Perform mode. Choose **Play Without Lock** to try it immediately.
+1. Open InstruPad. Press **U** for Undertow and **Return** to enter full-screen Perform mode. Keep the pointer inside the window. If prompted in the enhanced build, choose **Play Without Lock**.
 2. Touch the trackpad lightly. Move sideways to find notes and upward to brighten them. Start with **D major pentatonic** and **Guided**.
 3. Hold **1** on your Mac keyboard for a chord. Rock a fingertip in place to set the rhythm of its motion LFO. Add another finger and let it stay still.
-4. Press **Return** to get the pointer back. Press **C** and select **Aftertouch**. Adjust **Start**, **Peak** and **Depth** independently of the volume curve. Press **Return** to watch your fingers on the curve as you play.
+4. Press **Return** for Controls. Press **C** and select **Aftertouch**. Adjust **Start**, **Peak** and **Depth** independently of the volume curve. Press **Return** to watch your fingers on the curve as you play.
 
-**Esc** silences the instrument and returns you to Controls. **/** opens the playable keyboard map. In the GitHub edition, **⌘R** saves and restarts the app.
+**Esc** silences the instrument and returns you to Controls. **/** opens the playable keyboard map. In the enhanced build, **⌘R** saves and restarts the app.
 
 ## How a touch becomes sound
 
@@ -108,7 +108,7 @@ cd InstruPad
 open dist/InstruPad.app
 ```
 
-The script builds for the current Mac and applies an ad hoc signature. The [prebuilt app](https://github.com/NeoVand/InstruPad/releases/latest) targets Apple silicon and is not notarized. macOS may block a downloaded copy. You can build it locally with the commands above.
+The script builds the enhanced edition for the current Mac and applies an ad hoc signature. To build the sandboxed edition, use the [Xcode project and distribution guide](Docs/Distribution.md).
 
 To render *The Last Light* yourself, run [`Tools/Performance/render.sh`](Tools/Performance/render.sh) on a Metal-capable Mac with FFmpeg and libx264 installed. It writes the stereo MP4 and silent preview to `Docs/Video`. The offline render uses no microphone or physical trackpad.
 

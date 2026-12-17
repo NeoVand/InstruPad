@@ -2,7 +2,7 @@
 
 ## Two builds
 
-| | Store | Direct download |
+| | Universal download and Store | Enhanced build |
 |---|---|---|
 | Build | `InstruPad.xcodeproj`, scheme **InstruPad Store** | `./build.sh` |
 | Bundle ID | `io.github.neovand.instrupad` | `music.instrupad.InstruPad` |
@@ -40,4 +40,8 @@ The first command creates `.build/LocalStore.xcarchive` with an ad hoc signature
 
 No account or microphone is needed to play. Press **P** to hear the built-in demo on first launch. Press **A S D F** on the Mac keyboard for individual notes, or **1–7** for chords. Press **Return** to perform in full screen with an Apple trackpad. Keep the pointer inside the window. A Force Touch trackpad with Force Click enabled is needed for the second click and pull gesture. **Esc** stops the sound. With an empty loop, press **R**, play some notes and press **R** again. Use **File → Export loop as WAV** to choose a destination.
 
-The existing direct build follows a separate release process. Assess its use of undocumented APIs separately before distributing it under a Developer ID. [Developer ID signing and notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) are intended for distribution outside the store.
+## GitHub distribution
+
+The [universal ZIP](https://github.com/NeoVand/InstruPad/releases/download/v2.8/InstruPad-2.8-Universal-Notarized.zip) uses the same sandboxed Xcode target as the Store build. For this download, use a separate copy of the Xcode archive and choose **Direct Distribution**. Follow [Apple’s Developer ID signing and notarization instructions](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution). Verify the notarization ticket, Gatekeeper assessment and checksum on a fresh extraction before publication. Keep the Mac App Store installer package for App Store Connect.
+
+The original enhanced build uses the Swift package, a separate identifier and an ad hoc signature.

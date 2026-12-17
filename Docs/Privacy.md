@@ -1,6 +1,6 @@
 # InstruPad privacy policy
 
-Mac App Store edition · Updated December 17, 2026
+Universal download and Mac App Store edition · Updated December 17, 2026
 
 InstruPad processes your playing and sound preferences on your Mac. We collect no personal data through the app. InstruPad has no ads, analytics or tracking. It does not record your microphone or send your performances to us.
 
