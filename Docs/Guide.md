@@ -1,10 +1,58 @@
 # Playing InstruPad
 
-[Overview](../README.md) · [Aftertouch](#polyphonic-aftertouch) · [Keys](#controls) · [Setup](#gesture-lock) · [Build](#build)
+[Overview](../README.md) · [Phrasing](#play-a-phrase-without-lifting) · [Layer modes](#blend-layers-by-touch) · [Aftertouch](#polyphonic-aftertouch) · [Keys](#controls) · [Setup](#gesture-lock) · [Build](#build)
 
 ## Open or restart
 
 Open the app in Finder or run `open dist/InstruPad.app` after [building](#build). **⌘Q** saves and quits. **⌘R** or **InstruPad → Restart InstruPad** saves, quits and reopens the app. You can check the running version in the InstruPad menu.
+
+## Play a phrase without lifting
+
+[Listen to the 15-second study](Audio/phrasing.m4a?raw=true) · [Hear the same gestures with the new phrasing bypassed](Audio/phrasing-before.m4a?raw=true)
+
+Both versions use the same [simulated contacts and Mac keyboard chords](../Sources/Instrument/PhrasingStudy.swift). To try the gestures, turn **Touch** on, choose **D major pentatonic** at octave **0** and press **Return** to enter Perform. Press **Return** again to adjust controls between phrases.
+
+### One bow across an octave
+
+To play the opening line, choose **Rosin & Air** in **Guided**. Hold **1** for the cellos. With one finger, slide from D4 at the center to D5 at the right edge and back. Keep the weight steady through the turn. The violin changes register without starting a new bow. Try **Snap** for a new bow on each note.
+
+### Another pluck on the same note
+
+Listen from 5 to 10 seconds. After three fingers land on Koto, pressure alone produces 13 more plucks. Try **Driftwood** for a similar sound. **Repeat** is off by default. Press **Y** to turn it on. Play a firm note, ease back until it is quiet, then press quickly in place. Alternate two fingers while a third stays still. The speed and weight of each rebound shape the attack.
+
+In **Pressure → Repeat**, choose **Normal** to start. **Light** responds to a shallower dip. **Firm** needs a deeper release and a sharper return. **Y** switches the chosen response off and on. If repeats feel hard to reach, [calibrate light and full pressure](#tune-your-touch) with **Q** and **W**. Stay below the first click. A slow swell lets the same note grow.
+
+Hold **B** to keep the pitch steady and suppress repeats while playing tremolo. In Guided, Halo, Drift and Bloom can sustain under another layer’s fresh attack. In Snap, a repeat strikes every active layer.
+
+Arm an empty loop with **R** while holding a note. Your next pressure repeat can start the recording.
+
+**Y** controls live attacks. It leaves recorded attacks intact. If you hear a pulsing volume on a held note, try **comma** to bypass Tremolo. If repeats continue after lifting your finger, try **period** to mute Echo. The small power buttons beside those knobs do the same thing. Both switches work during playback and remember your settings across presets. The **Pulse** destination of the Motion LFO has its own Depth dial.
+
+### Let another note ring
+
+Play the final five seconds on **Undertow**. Press **U** to load it. Raise **Depth** and **Hand Link** under Neural Expression. Rest a finger lightly on D3 at the left edge. Play D4 or A4 with a second finger, then lift just that finger. Listen for the ring that remains in the low D. Try again with **Hand Link** at zero.
+
+The virtual soundboard lets each finger’s sound excite matching harmonics in the other held notes. The two lights in **Hand Link** follow finger spacing. The gold center brightens as the resonance grows. Each recorded take has its own soundboard, so separate overdubs stay independent. Takes from before 2.7 keep their original attack behavior and play without the new resonance.
+
+## Blend layers by touch
+
+[Listen to Sea Glass](Audio/sea-glass.m4a?raw=true). The first five seconds are one sustained D4. The second half is a duet. Both use simulated touches and the default Gentle curve.
+
+With Discover closed, press **U** then **→** for **Sea Glass**. This preset opens in **Morph**. Land softly for Flute, lean into Solo Violin, then press deeper for Undertow. Add a second finger and keep it on the flute while the first plays the violin. Each finger controls its own blend through pressure, aftertouch and the gesture model.
+
+Choose a mode above the four Neural Expression knobs or press **O** to cycle modes while playing live or listening to a take.
+
+| Mode | What happens as you press |
+| --- | --- |
+| Stack | All layers play together at the balance set by their faders. This is the original behavior. |
+| Rise | A stays present as B fades in, followed by C. |
+| Morph | The sound moves from A through B to C with an equal-power crossfade between neighbors. |
+
+The blend follows the order of the enabled trackpad layers. Each fader sets its layer’s maximum level. Muted layers, layers at zero and keyboard-only parts are skipped. Try muting B in Sea Glass to go directly from flute to Undertow. Mac keyboard notes and chords keep their regular mix.
+
+The layer mode belongs to the sound. Save it with the heart. The gesture network can shift the middle of a crossfade by up to eight percentage points using the note’s energy, air and body. Turn **Neural** off with **N** to hear just the pressure and aftertouch mapping. A single surface layer still plays across the whole pressure range.
+
+Try changing one instrument while you hold a chord. The other voices carry on, and a recording remembers the change. During playback, edits apply to the existing takes. Use **Restore recorded instruments** in the bars menu to get their original mixes back.
 
 ## Polyphonic aftertouch
 
@@ -114,7 +162,7 @@ To add finger vibrato in **Guided** or **Snap**, raise **Finger Vib** under Moti
 
 Each pitch class has its own tint across the ocean. The number beneath an active lane name shows the bend in cents relative to that scale note. The guide bends with it. Finger position, calibrated level, motion, pressure bloom and the eight predicted partials shape the water nearby. This is a visualization of the performance controls.
 
-For **tremolo**, pulse pressure in place or hold **B** while rocking. The wheel shows the active LFO rate in Hz. Pitch movement appears in cents under the lane name. Faster travel brings out brighter partials even on a light touch.
+For **tremolo**, pulse pressure in place or hold **B** while rocking. Press the comma key **,** to switch Tremolo off and back on at the same depth. The wheel shows the active LFO rate in Hz. Pitch movement appears in cents under the lane name. Faster travel brings out brighter partials even on a light touch.
 
 **Pressure** adjusts the curve and bloom time (0.4–2.5 seconds). **Motion** sets motion sensitivity. **Motion LFO** includes maximum finger vibrato (0–60 cents) and tremolo depth. Previously saved explicit vibrato settings still apply. New takes store the oscillator and bend separately from the scale note, so the gesture survives a change of key. MPE carries the same per-finger pitch. With neural MPE enabled, Flow and Tone also shape CC74 and Pulse modulates pressure. Pan stays local.
 
@@ -128,10 +176,10 @@ The [four dial faces](../Design/Expression.md) follow the strongest gesture for 
 | --- | --- |
 | Depth | Lean into a note. The blue water rises with the calibrated level, scaled by neural depth. |
 | Motion | Move sideways or vertically. The turquoise strands bend and flow with speed, then settle when you stop. |
-| Hand Link | Add a finger, then open and close the span between your fingers. The gold lights separate as the span increases. |
+| Hand Link | Add a finger, then open and close the span between your fingers. The lights separate with distance. The gold center glows as the notes ring together. |
 | Area Blend | Roll a fingertip flatter. The violet imprint follows the amount of the second profile in the sound. |
 
-Live notes and recorded gestures can both light the dials. Separate overdubs keep separate hand gestures. Earlier takes lack hand link data, so their link indicator stays at rest. With macOS Reduce Motion enabled, light intensity carries the feedback and the shapes stay still.
+Live notes and recorded gestures can both light the dials. Separate overdubs keep separate hand gestures. Takes from before 2.6 lack hand link data, so their link indicator stays at rest. With macOS Reduce Motion enabled, light intensity carries the feedback and the shapes stay still.
 
 Press **U** to load **Undertow**, then **Return** to play full screen. Hold a note in the middle, gradually roll a fingertip flat, then gently rock back and forth within the same lane. Add two more fingers. Keep one still and fan the others out. Hold **1** on the Mac keyboard for a softer chord underneath. To hear the four-bar study, press **P** with Undertow selected and an empty loop. The [Undertow study](Audio/undertow.m4a) and the [version with the network bypassed](Audio/bypass.m4a) use the same simulated gestures.
 
@@ -165,12 +213,16 @@ Gesture time covers the performance queue, neural prediction and synth submissio
 | Q / W | In Perform, set light and full pressure using one finger. In Controls, open the curve and show instructions. |
 | [ / ] | Reduce or increase pressure sensitivity by five percentage points. |
 | U / T / N | Load Undertow, cycle neural profile or toggle neural sound on live touches. |
+| O | Cycle Stack, Rise and Morph during performance or playback. |
+| Y | Toggle pressure repeats. Choose Firm, Normal or Light under Pressure. The default is Off. |
+| , (comma) | Toggle Tremolo and keep its depth setting. |
+| . (period) | Bypass or restore Echo and keep the delay settings. |
 | E | Cycle motion LFO destinations through Flow, Tone, Pan and Pulse. |
 | I | Open or close Discover. While open, use the left and right arrows to compare suggestions. |
 | V / = / − | In Discover, play the comparison phrase, like or dislike. Repeat to stop or undo. |
 | A S D F G H J K L ; ’ | The 11 displayed notes, using physical US home-row positions. |
 | 1 through 7 | In-scale chords. Each new voicing considers the preceding chord. |
-| Hold B | Hold the current pitches and rock for tremolo. New fingers still land on their own notes. |
+| Hold B | Hold pitch and suppress pressure repeats. Rock for tremolo. New fingers still land on their own notes. |
 | Shift | Temporarily allow continuous bends. On the typing keyboard it gives a brighter, stronger attack. |
 | Space | Sustain until released. |
 | Z / X | Octave down or up, leaving the recorded register intact. |
@@ -188,7 +240,11 @@ Gesture time covers the performance queue, neural prediction and synth submissio
 
 ## Pitch and harmony
 
-**Guided** starts exactly on a scale note. Each finger remembers its last lane. A small reversal at a boundary keeps the same pitch, while a fast run needs less movement in its current direction. Plucks and mallets strike the new notes and sustained synth layers connect them smoothly. Wide interval changes refresh the acoustic sample. **Snap** rearticulates every layer when you move into a new lane. Both modes reserve space for a small rocking gesture at the edge. **Glide** supports bends with gentle attraction toward lane centers. **Free** allows continuous movement from an in-tune landing. Shift temporarily overrides the pitch guide.
+**Guided** starts exactly on a scale note. Each finger remembers its last lane. A small reversal at a boundary keeps the same pitch, while a fast run needs less movement in its current direction. Plucks and mallets strike the new notes and sustained synth layers connect them smoothly. **Snap** rearticulates every layer when you move into a new lane. Both modes reserve space for a small rocking gesture at the edge.
+
+**Glide** supports bends with gentle attraction toward lane centers. **Free** allows continuous movement from an in-tune landing. Hold **Shift** to override the pitch guide temporarily.
+
+To play sax, violin, cellos or flute legato, slide a finger in **Guided**, **Glide** or **Free**. As you travel across registers, the instrument blends into the sustained part of the next recording. Your pressure and vibrato continue through the change. Lift and land again for a fresh attack.
 
 Seven chord keys use scale tones, including custom voicings for five- and six-note collections. The voicing search balances bass spacing, common tones and melodic movement. Highlighted pitch classes show where the chord is on the pad. A scale can contain tensions, particularly blues, whole tone and chromatic. For a forgiving starting point, try a pentatonic scale.
 
@@ -200,12 +256,15 @@ Each recorded gesture retains its original pitch and key. Changing to a scale of
 - Click a layer name to choose Undertow, one of 12 other synth voices, or four [sampled instruments](../Assets/Samples/Credits.md). Click the light to mute. Tenor sax and solo violin blend two recorded dynamics as you press. They use sustained samples, so extreme pitches, repeated attacks and long bends will sound different from a live player.
 - The mixer faders adjust each layer’s gain. The three layer strips set pan, octave and input. Melody follows the surface and letter keys. Keyboard only includes chords. Chords only follows the number row. For a split setup, try **Blue Hour** or **Rosin & Air**.
 - **Sound** adjusts tone, vibrato and envelope times. **Effects** adjusts stereo delay, feedback, reverb, drive and compression. Echo sets the amount and Delay sets the beat division. Drag a knob up or right, hold Shift for fine changes, or double-click to reset. Press C to adjust the pressure response curve.
+- Press **,** for Tremolo or **.** for Echo. You can also click the shortcut beside either knob. **OFF** means the effect is bypassed. Tap again to hear your settings, even during playback.
 - During playback, **←** and **→** or the preset menu switch the sound of held and upcoming notes. Choose an individual layer to change just that part. Timing, pressure, bends and the original takes are preserved. The new mix carries through to the next pass, relaunch and WAV export. Use **Restore recorded instruments** in the bars menu to return to the original sounds. Choose a different sound while stopped to play over the loop or record another part without changing earlier takes.
 - The loop-length menu chooses 1, 2, 4, 8 or 16 bars of 4/4 before recording. The current session and loop are restored on relaunch. The app keeps one working loop under ~/Library/Application Support/InstruPad. Export before clearing it. Effects are global and also shape existing takes.
 
 ## MIDI and touch hardware
 
 Click **MPE** to expose **InstruPad MPE** as a virtual Core MIDI source. Enable it as an MPE input in the receiving application. Select the lower zone with 48-semitone member bend range. Channel 1 manages the zone, and channels 2–16 rotate through live notes carrying individual pitch bend, channel pressure and CC74. Use the top-right menu to resend configuration after attaching a receiver. Turn down the local master to hear just the receiving instrument. The virtual source sends live gestures once each, independent of the number of internal layers. Loop playback stays local.
+
+When a pressure repeat fires, InstruPad ends that finger’s MIDI note and sends a new note with the rebound velocity. Guided legato uses pitch bend on the existing member channel. Layer blending and the soundboard run in the local synth.
 
 Choose **CC74** beside MPE to control what the receiving instrument hears. Assign CC74 to a timbre parameter in the receiving patch if it ignores that controller.
 
@@ -238,6 +297,8 @@ dist/InstruPad.app/Contents/MacOS/InstruPad --render-neural dist/Undertow-Bypass
 dist/InstruPad.app/Contents/MacOS/InstruPad --render-expression "dist/Pressure and Tremolo.wav"
 dist/InstruPad.app/Contents/MacOS/InstruPad --render-aftertouch dist/Aftertouch.wav
 dist/InstruPad.app/Contents/MacOS/InstruPad --render-aftertouch dist/Reference.wav --bypass
+dist/InstruPad.app/Contents/MacOS/InstruPad --render-phrasing dist/Phrasing.wav
+dist/InstruPad.app/Contents/MacOS/InstruPad --render-phrasing dist/Phrasing-Before.wav --bypass
 dist/InstruPad.app/Contents/MacOS/InstruPad --measure
 ```
 

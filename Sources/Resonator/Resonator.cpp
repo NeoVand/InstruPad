@@ -1,5 +1,6 @@
 #include "Voice.hpp"
 #include "Space.hpp"
+#include "Soundboard.hpp"
 #include <atomic>
 #include <mach/mach_time.h>
 #include <os/lock.h>
@@ -15,6 +16,9 @@ struct Command {
     Expression e{};
     RSControls settings{};
     RSColor color{};
+    bool finger = false;
+    int hand = -1;
+    float link = 0;
 };
 
 // Producers serialize writes. The audio thread takes a bounded snapshot.
@@ -128,6 +132,8 @@ struct RSynth {
     SineTable sine;
     Queue queue;
     std::atomic<float> meter{0};
+    std::atomic<float> resonance{0};
+    Soundboard board;
     LightMeters lights;
     std::atomic<bool> rendering{false};
     float peak = 0, beat = 0;
@@ -186,11 +192,20 @@ struct RSynth {
             Voice &next = allocate();
             next.start(c.id, c.patch, c.e, c.velocity, seed, rate, samples);
             next.patchChange = patchChange;
+            board.connect(int(&next - voices.data()), c.hand, c.link, true);
+            if (c.finger) next.color.set(c.color, true);
             break;
         }
         case Action::Move:
             if (auto *v = find(c.id)) {
                 v->target.midi = c.e.midi;
+                if (c.e.touchLevel >= 0 && (!c.finger || c.hand >= 0)) v->retarget(c.e.midi, samples);
+                if (c.finger) {
+                    v->target.gain = c.e.gain;
+                    v->target.pan = c.e.pan;
+                    v->color.set(c.color, v->age == 0);
+                    board.connect(int(v - voices.data()), c.hand, c.link, false);
+                }
                 v->target.force = c.e.force;
                 v->target.slide = c.e.slide;
                 if (v->target.touchLevel >= 0 && c.e.touchLevel >= 0)
@@ -213,6 +228,8 @@ struct RSynth {
             for (auto &v : voices) v.active = false;
             for (auto &v : stealing) v.active = false;
             effects.clear();
+            board.clear();
+            resonance.store(0, std::memory_order_relaxed);
             lights.levels = {};
             beat = peak = 0;
             break;
@@ -281,8 +298,8 @@ void rsTouchOn(RSynth *s, int32_t id, int32_t patch, float midi, float velocity,
 void rsTouchMove(RSynth *s, int32_t id, float midi, float pressure, float slide, float level) {
     if (s) s->move(id, midi, pressure, slide, clamp(level));
 }
-void rsColor(RSynth *s, int32_t id, RSColor c) {
-    if (s) s->queue.push({Action::Color, id, 0, 0, {}, {}, {
+static RSColor normalized(RSColor c) {
+    return {
         clamp(c.mix), clamp(c.energy), clamp(c.focus), clamp(c.grain),
         clamp(c.air), clamp(c.width), clamp(c.vibrato), clamp(c.body),
         clamp(c.h1), clamp(c.h2), clamp(c.h3), clamp(c.h4),
@@ -290,7 +307,18 @@ void rsColor(RSynth *s, int32_t id, RSColor c) {
         clamp(c.bloom), clamp(c.speed), clamp(c.tremolo), clamp(c.pulse), clamp(c.manual),
         clamp(c.bodyLayer), clamp(c.airLayer),
         clamp(c.motionTone, -1, 1), clamp(c.motionPan, -1, 1), clamp(c.motionPulse, -1, 1),
-        clamp(c.aftertouch)}});
+        clamp(c.aftertouch)};
+}
+void rsColor(RSynth *s, int32_t id, RSColor c) {
+    if (s) s->queue.push({Action::Color, id, 0, 0, {}, {}, normalized(c)});
+}
+void rsFinger(RSynth *s, int32_t id, bool strike, int32_t patch, float midi, float velocity,
+              float pressure, float slide, float gain, float pan, float level,
+              RSColor color, int32_t hand, float link) {
+    if (!s) return;
+    s->queue.push({strike ? Action::On : Action::Move, id, std::max(0,patch), clamp(velocity),
+        {clamp(midi,0,127), clamp(pressure), clamp(slide), clamp(gain), clamp(pan,-1,1), clamp(level)},
+        {}, normalized(color), true, hand, hand >= 0 ? clamp(link) : 0.f});
 }
 void rsMotionSpectrum(RSColor c, float *outEight) {
     if (!outEight) return;
@@ -319,6 +347,7 @@ void rsSet(RSynth *s, RSControls c) {
         clamp(c.delaySeconds, .03f, 1.5f)}});
 }
 float rsPeak(RSynth *s) { return s ? s->meter.load(std::memory_order_relaxed) : 0; }
+float rsResonance(RSynth *s) { return s ? s->resonance.load(std::memory_order_relaxed) : 0; }
 RSLights rsLights(RSynth *s) { return s ? s->lights.read() : RSLights{}; }
 
 void rsRender(RSynth *s, float *left, float *right, int32_t frames) {
@@ -326,6 +355,8 @@ void rsRender(RSynth *s, float *left, float *right, int32_t frames) {
     uint64_t start = mach_absolute_time();
     s->rendering.store(true, std::memory_order_release);
     s->queue.drain([s](const Command& c) { s->command(c); });
+    s->board.prepare(s->voices);
+    float ring = rsResonance(s) * std::exp(-frames / (.08f * s->rate));
     std::fill_n(left, frames, 0.f);
     std::fill_n(right, frames, 0.f);
     s->peak *= std::exp(-frames / (.18f * s->rate));
@@ -340,15 +371,23 @@ void rsRender(RSynth *s, float *left, float *right, int32_t frames) {
         const int tap = i + std::min(n - 1, int(s->lights.phase));
         s->lights.phase = (s->lights.phase + 5) & 15;
         Stereo layer[4]{};
+        s->board.begin(n);
         auto render = [&](Voice& v, bool stealing) {
             const Stereo before{left[tap], right[tap]};
-            v.render(left+i, right+i, n, s->rate, s->sine, s->controls, s->beat, stealing);
+            if (!stealing && s->board.linked(int(&v - s->voices.data()))) {
+                float dl[16]{}, dr[16]{};
+                v.render(dl, dr, n, s->rate, s->sine, s->controls, s->beat);
+                s->board.capture(int(&v - s->voices.data()), left+i, right+i, dl, dr, n);
+            } else {
+                v.render(left+i, right+i, n, s->rate, s->sine, s->controls, s->beat, stealing);
+            }
             auto& sum = layer[unsigned(v.id) & 3];
             sum.l += left[tap] - before.l;
             sum.r += right[tap] - before.r;
         };
         for (auto &v : s->voices) if (v.active) render(v, false);
         for (auto &v : s->stealing) if (v.active) render(v, true);
+        ring = std::max(ring, s->board.mix(s->voices, s->sine, s->rate, left+i, right+i, n));
         auto peak = [](Stereo p) { return std::max(std::abs(p.l), std::abs(p.r)); };
         lights.a = std::max(lights.a, peak(layer[0]));
         lights.b = std::max(lights.b, peak(layer[1]));
@@ -362,6 +401,7 @@ void rsRender(RSynth *s, float *left, float *right, int32_t frames) {
         if (s->beat >= 8) s->beat -= 8;
     }
     s->meter.store(s->peak, std::memory_order_relaxed);
+    s->resonance.store(ring < 1.e-7f ? 0 : ring, std::memory_order_relaxed);
     s->lights.publish();
     s->timing.record(start, frames);
 }

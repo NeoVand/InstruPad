@@ -1,6 +1,24 @@
 import Resonator
 
+/// Only a live mixer edit needs a previous routing. Keep both sides so
+/// offline export can reproduce the same change without a second note-on.
+struct PreviousMix: Codable {
+    var layers: [Layer]
+    var blend: LayerBlend?
+}
+
 extension Hit {
+    mutating func remix(_ parts: [Layer], blend mode: LayerBlend? = nil) -> BeatEvent {
+        let previous = PreviousMix(layers: layers, blend: blend)
+        let input = playbackInput
+        layers = parts
+        for i in layers.indices where !layers[i].route.allows(input) { layers[i].enabled = false }
+        blend = input == .pad ? mode : nil
+        strikes = nil
+        phrase?.repeated = false
+        return BeatEvent(beat: 0, kind: .move, hit: self, previous: previous)
+    }
+
     // Older loops stored routed layers but no explicit source. Recognize the
     // old keyboard chord voicing and the three-part La Jolla accompaniment.
     var playbackInput: Routing {
@@ -15,7 +33,11 @@ extension Hit {
         var mask: UInt8 = 0
         for (i, layer) in layers.enumerated() {
             let plucked = [2, 3, 5, 10].contains(layer.patch)
-            if source?.mode == .snap || plucked || (wide && (12...15).contains(layer.patch)) {
+            // Leave the long pad underneath a new hammer, breath or bow.
+            // Explicit Snap still strikes the entire stack.
+            let pulse = phrase?.repeated == true && ![0, 4, 11].contains(layer.patch)
+            let oldSample = phrase == nil && wide && (12...15).contains(layer.patch)
+            if source?.mode == .snap || plucked || pulse || oldSample {
                 mask |= 1 << i
             }
         }
@@ -32,9 +54,13 @@ struct PlaybackSound: Codable, Equatable {
         var octave: Int?
     }
     private var edits: [Int: Edit] = [:]
-    var isOriginal: Bool { edits.isEmpty }
+    private var blend: LayerBlend? = nil
+    var isOriginal: Bool { edits.isEmpty && blend == nil }
 
     mutating func change(from old: Scene, to scene: Scene, replacing slots: Set<Int>) {
+        if old.layerMode != scene.layerMode || slots.count == scene.layers.count {
+            blend = scene.layerMode
+        }
         for (i, part) in scene.layers.enumerated() {
             let prior = old.layers[i]
             guard slots.contains(i) || prior != part else { continue }
@@ -55,6 +81,7 @@ struct PlaybackSound: Codable, Equatable {
     func apply(to hit: inout Hit, wide: Bool) {
         guard !isOriginal else { return }
         let input = hit.playbackInput
+        if let blend, input == .pad { hit.blend = blend == .stack ? nil : blend }
         for (i, edit) in edits where (0..<3).contains(i) {
             if var layer = edit.replacement {
                 while hit.layers.count <= i { hit.layers.append(Layer(0, 0, on: false)) }
@@ -75,7 +102,8 @@ struct PlaybackSound: Codable, Equatable {
 func switchLayers(from old: Hit, to hit: Hit, on ptr: OpaquePointer) {
     var current = hit
     current.strikes = nil
-    for i in 0..<max(old.layers.count, hit.layers.count) {
+    let oldGains = old.layerGains, gains = hit.layerGains
+    for i in 0..<min(3, max(old.layers.count, hit.layers.count)) {
         let before = old.layers.indices.contains(i) ? old.layers[i] : nil
         let after = hit.layers.indices.contains(i) ? hit.layers[i] : nil
         let id = Int32(hit.id * 4 + i)
@@ -90,8 +118,8 @@ func switchLayers(from old: Hit, to hit: Hit, on ptr: OpaquePointer) {
             perform(BeatEvent(beat: 0, kind: .on, hit: current), on: ptr, only: i)
             continue
         }
-        if before.gain != after.gain || before.pan != after.pan {
-            rsLevel(ptr, id, Float(after.gain), Float(after.pan))
+        if oldGains[i] != gains[i] || before.pan != after.pan {
+            rsLevel(ptr, id, Float(gains[i]), Float(after.pan))
         }
         if before.octave != after.octave {
             perform(BeatEvent(beat: 0, kind: .move, hit: current), on: ptr, only: i)

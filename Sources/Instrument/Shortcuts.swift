@@ -86,14 +86,14 @@ struct ShortcutMap: View {
                         ("← →", s.discovering ? "Back / next idea" : "Previous / next"),
                         ("U", "Load Undertow"), ("N", "Neural on / off"), ("T", "Cycle profile"),
                         ("E", "LFO destination"), ("Z X", "Octave down / up"), ("↓ ↑", "Volume down / up"),
-                        ("Esc", "Silence all"),
+                        ("O", "Layer mode"), (",  .", "Tremolo / echo"),
                     ])
                 column(
                     "Touch",
                     [
                         ("Space", "Sustain"), ("B", "Hold pitch"), ("Shift", "Bend / accent"),
                         ("C", "Pressure curve"), ("Q W", "Set light / full"), ("[ ]", "Sensitivity − / +"),
-                        ("0", "Reset in curve"), ("⇧ drag", "Fine control"),
+                        ("0", "Reset in curve"), ("Y", "Pressure repeat"), ("⇧ drag", "Fine control"),
                     ])
                 column(
                     "Loop & Discover",
@@ -108,7 +108,7 @@ struct ShortcutMap: View {
                     [
                         ("Return", "Perform / controls"), ("/", "Keyboard map"), ("?  ⌘/", "Playing guide"),
                         ("⌃⌘F", "Full screen"), ("⌘H", "Hide"), ("⌘W", "Close"),
-                        ("⌘R", "Restart"), ("⌘Q", "Quit"),
+                        ("⌘R", "Restart"), ("⌘Q", "Quit"), ("Esc", "Silence all"),
                     ])
             }.padding(.top, 5)
         }.padding(.horizontal, 13).padding(.vertical, 6)

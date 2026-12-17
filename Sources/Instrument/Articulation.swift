@@ -120,6 +120,7 @@ struct ArticulationTracker {
     private var lastPressure = 0.0
     private(set) var anchor: Double?
     private(set) var stabilizedLoad: Double?
+    private(set) var rockingNow = false
     private var meanLoad: Double
     private var guardMix = 0.0, manual = 0.0
     private var vertical = false
@@ -167,6 +168,7 @@ struct ArticulationTracker {
         // Pitch lock (B) and performances with the original articulation.
         oscillator = MotionLFO(f, at: now)
         stabilizedLoad = nil
+        rockingNow = false
         guardMix = 0
         manual = 0
         let axes = [x, y, force]
@@ -208,6 +210,7 @@ struct ArticulationTracker {
             x.turning(at: now, minimum: minimum, limit: 0.08)
             || y.turning(at: now, minimum: minimum / 0.63, limit: 0.127)
         let protection = turning || oscillator.tracking ? 1 : rocking
+        rockingNow = protection > 0.15
         guardMix += (protection - guardMix) * (1 - exp(-dt / (protection > guardMix ? 0.009 : 0.048)))
         stabilizedLoad = guardMix > 0.001 ? f.load + (meanLoad - f.load) * guardMix : nil
         if protection > 0.15 { force = Alternation(f.pressure, at: now) }

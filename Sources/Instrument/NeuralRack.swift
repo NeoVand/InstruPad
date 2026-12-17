@@ -121,6 +121,33 @@ private struct Rosette: View {
     }
 }
 
+/// These switches leave the knob free to adjust the setting while bypassed.
+struct EffectSwitch: ViewModifier {
+    let name, key: String
+    @Binding var bypassed: Bool
+
+    func body(content: Content) -> some View {
+        content.opacity(bypassed ? 0.48 : 1)
+            .overlay(alignment: .topTrailing) {
+                Button {
+                    bypassed.toggle()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "power").font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(bypassed ? Color.sunlight : Color.moss)
+                        Text(verbatim: key).font(.system(size: 16, weight: .bold))
+                            .offset(y: -3).foregroundStyle(.white)
+                    }.frame(width: 29, height: 18)
+                        .background(Color.ink.opacity(0.92), in: Capsule())
+                        .frame(width: 33, height: 24).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).offset(x: 12, y: -9)
+                .accessibilityLabel(name + " bypass").accessibilityValue(bypassed ? "On" : "Off")
+                .help((bypassed ? "Restore " : "Bypass ") + name + "    " + key)
+            }
+    }
+}
+
 struct MotionPanel: View {
     @Bindable var s: Studio
     var body: some View {
@@ -169,6 +196,7 @@ struct MotionPanel: View {
                     $0 == 0 ? "Off" : String(format: "±%.0f¢", 60 * $0)
                 }
                 MetalKnob("Tremolo", $s.neural.tremoloAmount, 0.94, 57)
+                    .modifier(EffectSwitch(name: "Tremolo", key: ",", bypassed: $s.neural.tremoloBypassed))
             }
         }.padding(.horizontal, 22).padding(.vertical, 19)
     }
@@ -179,7 +207,35 @@ struct DynamicsPanel: View {
     @Bindable var s: Studio
     var body: some View {
         VStack(spacing: 0) {
-            Etch("Pressure", 13, 2.5)
+            HStack(spacing: 7) {
+                Etch("Pressure", 12, 1.8)
+                Spacer(minLength: 2)
+                HardwareToggle(on: $s.neural.pressureRepeats.enabled)
+                    .accessibilityLabel("Pressure repeat")
+                    .help("Repeat a note with a quick pressure rebound    Y")
+                Button {
+                    s.neural.pressureRepeats.enabled.toggle()
+                } label: {
+                    HStack(spacing: 5) {
+                        Text("Repeat").font(.system(size: 13, weight: .semibold))
+                        KeyMark("Y", active: s.neural.pressureRepeats.enabled, size: 11)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityHidden(true)
+                Selector(
+                    name: "Pressure repeat response",
+                    value: s.neural.pressureRepeats.enabled ? s.neural.pressureRepeats.feel.rawValue : "Off"
+                ) {
+                    ChoiceRow("Off", "Keep one attack as pressure changes.", selected: !s.neural.pressureRepeats.enabled) {
+                        s.neural.pressureRepeats.enabled = false
+                    }
+                    ForEach(RepeatFeel.allCases, id: \.self) { feel in
+                        let selected = s.neural.pressureRepeats.enabled && s.neural.pressureRepeats.feel == feel
+                        ChoiceRow(feel.rawValue, feel.detail, selected: selected) {
+                            s.neural.pressureRepeats = PressureRepeats(enabled: true, feel: feel)
+                        }
+                    }
+                }.frame(width: 86, alignment: .leading)
+            }.frame(height: 26)
             Spacer(minLength: 5)
             HStack(spacing: 16) {
                 Button {

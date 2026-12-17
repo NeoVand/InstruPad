@@ -81,6 +81,14 @@ void rsMove(RSynth *s, int32_t id, float midi, float pressure, float slide);
 void rsTouchOn(RSynth *s, int32_t id, int32_t patch, float midi, float velocity,
                float pressure, float slide, float gain, float pan, float level);
 void rsTouchMove(RSynth *s, int32_t id, float midi, float pressure, float slide, float level);
+// Submit a layer of a pressure-sensitive contact and its complete modulation
+// as one queue entry. IDs use 4 * signed contact + layer. Hands identify
+// simultaneous playing within a single take, -1 preserves legacy sampling.
+void rsFinger(RSynth *s, int32_t id, bool strike, int32_t patch, float midi, float velocity,
+              float pressure, float slide, float gain, float pan, float level,
+              RSColor color, int32_t hand, float link);
+// Peak of the actual sympathetic return before effects and master gain.
+float rsResonance(RSynth *s);
 // Issue immediately after rsOn for the initial spectrum, then on gesture changes.
 void rsColor(RSynth *s, int32_t id, RSColor color);
 // Write predicted partials with motion and aftertouch for visualization.

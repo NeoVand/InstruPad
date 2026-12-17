@@ -8,6 +8,20 @@ InstruPad is a native macOS instrument for an Apple trackpad and the Mac typing 
 
 ![InstruPad playing Undertow in D major pentatonic with three fingers on the trackpad](Docs/Images/console.jpg)
 
+## Hear 15 seconds of InstruPad 2.7
+
+[**Play the phrase**](Docs/Audio/phrasing.m4a?raw=true) · [**Compare the same gestures with the new phrasing bypassed**](Docs/Audio/phrasing-before.m4a?raw=true)
+
+Both versions run the same [simulated touches and chord keys](Sources/Instrument/PhrasingStudy.swift) through the instrument.
+
+- **0–5 s** · One finger slides up an octave and back on Solo Violin over cello chords. Listen for one continuous bow.
+- **5–10 s** · Three fingers land on Koto. Changes in pressure alone play the next 13 attacks.
+- **10–15 s** · A light finger holds D3 on Undertow. Listen between the fifths and octaves for the low note ringing in sympathy.
+
+[Try all three gestures](Docs/Guide.md#play-a-phrase-without-lifting) or press **U** then **→** to load [**Sea Glass**](Docs/Audio/sea-glass.m4a?raw=true). In this second example, one finger moves from flute through violin to Undertow and back. Five seconds in, two fingers trade weight. Press **O** to change how the layers blend while you hold a note.
+
+**Prefer a single attack?** Pressure repeats start off. **Y** toggles them. Use **comma** to bypass tremolo and **period** to silence echoes. Tap either again to restore your settings.
+
 ## Listen to one chord
 
 [**Aftertouch on**](Docs/Audio/press.m4a?raw=true) · [**Same gestures, aftertouch off**](Docs/Audio/rest.m4a?raw=true) · [**La Jolla, with tenor sax and violin**](Docs/Audio/la-jolla.m4a?raw=true)
@@ -28,6 +42,8 @@ Listen for the top note, then the middle, then the bass. In the first three seco
 | Gesture | What you hear |
 | --- | --- |
 | Land softly, then add weight | A quiet attack grows into a sustained note. Calibrate the light and full levels with **Q** and **W** in Perform. |
+| Slide across several lanes | **Guided** connects the acoustic instruments in one breath or bow. **Snap** starts a fresh attack on every new note. |
+| Relax, then press quickly in place | Press **Y** to enable pressure repeats. Try **Driftwood** and alternate two fingertips without lifting. Hold **B** to keep a tremolo on one pitch. |
 | Press deeper, then relax | Continuous aftertouch opens the harmonics of Undertow, draws out a bowed or reedy tone, or brings back the resonance of a fading pluck. |
 | Click once, then deeper | The first stage adds body. The second adds air. With Neural on in Guided or Snap, hold the deeper click and pull sideways to bend. |
 | Rock one finger | Each note tracks its own rhythm. **E** cycles through Flow, Tone, Pan and Pulse. |
@@ -39,11 +55,12 @@ The amber pointers show your settings. The glass inside each knob shows what you
 
 ![The four Neural Expression dials responding in turn to simulated gestures](Docs/Images/expression.gif)
 
-Blue water rises with touch level and neural depth. The turquoise stream follows speed. Gold lights spread apart when two fingers interact, and the violet imprint grows as the second tone profile blends in. [See how the dials work](Design/Expression.md).
+Blue water rises with touch level and neural depth. The turquoise stream follows speed. The two lights in Hand Link show finger spacing, and the gold center glows with shared resonance. The violet imprint grows as the second tone profile blends in. [See how the dials work](Design/Expression.md).
 
 ### Arrange a performance
 
 - **Three layers, 17 instruments.** Combine 13 synth voices with sampled tenor sax, solo violin, cello section or flute. Route layers to melody or chords, then shape the mix with echo, tempo-synced delay, reverb, drive and compression.
+- **Per-finger blending.** Press **O** to cycle through [Stack, Rise and Morph](Docs/Guide.md#blend-layers-by-touch) while playing or listening to a take.
 - **Twelve scales.** The home row follows the notes on the water. Keys **1–7** choose in-scale chord voicings that consider the chord you just played.
 - **Gesture looper.** **R** records, **P** plays, and **←** or **→** changes the sound during playback. Export a 48 kHz, 24-bit stereo WAV with **⌘E**.
 - **Discover.** Press **I** to explore new combinations, then **V** to audition each with the same phrase. Your ratings train a local preference model that makes room for unfamiliar sounds.
@@ -82,6 +99,7 @@ Enhanced input uses the undocumented macOS MultitouchSupport framework during fo
 | Component | Where to start |
 | --- | --- |
 | Trackpad, pitch and expression | [Sensor input](Sources/Instrument/Trackpad.swift) · [Hand engine](Sources/Instrument/HandEngine.swift) · [Aftertouch](Sources/Instrument/Aftertouch.swift) |
+| Phrasing | [Layer blending](Sources/Instrument/LayerBlend.swift) · [Legato](Sources/Resonator/Legato.hpp) · [Pressure repeats](Sources/Instrument/PressureAttack.swift) · [Sympathetic resonance](Sources/Resonator/Soundboard.hpp) |
 | Real-time audio | [C++ voices](Sources/Resonator/Voice.hpp) · [Harmonic processing](Sources/Resonator/Color.hpp) · [Effects and peak protection](Sources/Resonator/Space.hpp) |
 | Gesture learning | [Training and validation](Tools/Neural/README.md) · [Discover and bend models](Tools/Neural/Practice.md) |
 | Visual design | [Metal water](Assets/Ocean.metal) · [Early sketches](Design/Explorations.md) · [Blue glass](Design/Console.md) · [Nocturne](Design/Nocturne.md) |
@@ -91,10 +109,15 @@ Run the Swift and DSP checks or render your own comparison without opening the i
 ```sh
 swift test -c release
 Tools/DSP/test.sh
+dist/InstruPad.app/Contents/MacOS/InstruPad --render-sea-glass dist/Sea-Glass.wav
+dist/InstruPad.app/Contents/MacOS/InstruPad --render-phrasing dist/Phrasing.wav
+dist/InstruPad.app/Contents/MacOS/InstruPad --render-phrasing dist/Phrasing-Before.wav --bypass
 dist/InstruPad.app/Contents/MacOS/InstruPad --render-aftertouch dist/Aftertouch.wav
 dist/InstruPad.app/Contents/MacOS/InstruPad --render-aftertouch dist/Reference.wav --bypass
 ```
 
 ### Credits
 
-The acoustic voices use 99 prepared recordings from Versilian Studios’ CC0 libraries. See the [recording credits](Assets/Samples/Credits.md) and [sample preparation tools](Tools/Samples/README.md). The two pressure ranges draw inspiration from [Expressive E’s Osmose MPE mapping](https://www.expressivee.com/what-is-mpe-30) and the instrument-specific gesture assignments in [Ctrl-E](https://www.expressivee.com/200-ctrl-e). InstruPad has its own synthesis and gesture code.
+The acoustic voices use 99 prepared recordings from Versilian Studios’ CC0 libraries. See the [recording credits](Assets/Samples/Credits.md) and [sample preparation tools](Tools/Samples/README.md).
+
+The pressure ranges and layer controls draw inspiration from how deeper pressure reveals sounds on [Expressive E’s Osmose](https://www.expressivee.com/2-osmose), the independently blended sounds in [Noisy 2](https://www.expressivee.com/88-noisy-two) and the gesture assignments in [Ctrl-E](https://www.expressivee.com/200-ctrl-e). InstruPad has its own synthesis and gesture code.

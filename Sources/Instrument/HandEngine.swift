@@ -11,6 +11,7 @@ struct HandConfig {
     /// The two bundled 1.3 performances use their original dynamics.
     var pressureCurve: PressureCurve? = .gentle
     var palette: VoicePalette? = nil
+    var blend: LayerBlend? = nil
 }
 
 /// Control rate only. Predictions are per contact, shared by all sounding layers.
@@ -21,6 +22,7 @@ struct HandEngine {
         var guide: NoteGuide
         var sampledAt: Double
         var aftertouch: AftertouchTracker
+        var attack: PressureAttack?
     }
     var config = HandConfig()
     private var voices = [Int: Voice]()
@@ -36,17 +38,21 @@ struct HandEngine {
 
     // Discover's short comparison phrase keeps its clock and contact history.
     mutating func changePreview(to scene: Scene, on ptr: OpaquePointer) {
-        config.layers = scene.layers
         config.palette = scene.palette
+        config.layers = scene.layers
+        config.blend = scene.blend
+        for event in remix(config) { perform(event, on: ptr) }
+    }
+
+    // Keep the player's pressure history, pedal, MPE channels and pitch
+    // anchors intact. Only a slot that changes instrument needs a new voice.
+    mutating func remix(_ new: HandConfig) -> [BeatEvent] {
+        var edits = [BeatEvent]()
         for (id, var voice) in voices {
-            let old = voice.hit
-            voice.hit.layers = scene.layers
-            for i in voice.hit.layers.indices where !scene.layers[i].route.allows(.pad) {
-                voice.hit.layers[i].enabled = false
-            }
-            switchLayers(from: old, to: voice.hit, on: ptr)
+            edits.append(voice.hit.remix(new.layers, blend: new.blend))
             voices[id] = voice
         }
+        return edits
     }
 
     mutating func lift() -> [BeatEvent] {
@@ -60,6 +66,7 @@ struct HandEngine {
         let legacy = config.pressureCurve == nil
         let mode: MotionMode = config.pitchHeld || legacy ? .tremolo : (stepped ? .vibrato : .continuous)
         var settings = config.settings
+        if settings.tremoloBypassed { settings.tremoloAmount = 0 }
         if legacy { settings.areaMix = 0 }
         // Force Click is one shared signal. Give it to a single finger on
         // the rising edge, before computing bloom, dynamics or neural colour.
@@ -113,15 +120,23 @@ struct HandEngine {
         previousStage = stage
         var events = [BeatEvent]()
         for id in voices.keys where tones[id] == nil {
-            let hit = voices.removeValue(forKey: id)!.hit
+            var hit = voices.removeValue(forKey: id)!.hit
             if config.pedal {
+                // Let the last resonance decay while the pedal holds the
+                // voice. A new chord belongs to the fingers still touching.
+                if let phrase = hit.phrase, phrase.link > 0 {
+                    hit.phrase = Phrasing(link: 0)
+                    hit.neural?.handLink = nil
+                    hit.strikes = nil
+                    events.append(BeatEvent(beat: 0, kind: .move, hit: hit))
+                }
                 held.append(hit)
                 if held.count > 32 { events.append(BeatEvent(beat: 0, kind: .off, hit: held.removeFirst())) }
             } else {
                 events.append(BeatEvent(beat: 0, kind: .off, hit: hit))
             }
         }
-        for f in fingers {
+        for (raw, f) in zip(contacts, fingers) {
             let z = f.pressure
             let touch =
                 f.id == HandPipeline.mouse
@@ -133,6 +148,8 @@ struct HandEngine {
                 // Strike immediately with zero aftertouch, even on a firm landing.
                 tones[f.id]?.aftertouch = 0
             }
+            let link = tones[f.id]?.handLink == nil ? 0 : Float(unit(settings.coupling) * unit(settings.depth))
+            var phrase = touch == nil ? nil : Phrasing(link: link)
             guard var v = voices[f.id] else {
                 serial += 2
                 let pitch = Double(map.pitch(map.index(f.x)))
@@ -141,10 +158,15 @@ struct HandEngine {
                 let velocity = touch?.velocity ?? unit(0.35 + z * 0.53 + f.y * 0.15)
                 let hit = Hit(
                     id: serial, pitch: pitch, velocity: velocity, pressure: z, slide: f.y, x: f.x, layers: layers,
-                    source: map, neural: tones[f.id], touch: touch, input: .pad)
+                    source: map, neural: tones[f.id], touch: touch, input: .pad, phrase: phrase,
+                    blend: config.blend)
                 voices[f.id] = Voice(
                     hit: hit, guide: NoteGuide(origin: f.x, map: map), sampledAt: pitch,
-                    aftertouch: AftertouchTracker(at: time))
+                    aftertouch: AftertouchTracker(at: time),
+                    attack: nil)
+                if settings.pressureRepeats.enabled, let curve = config.pressureCurve, phrase != nil {
+                    voices[f.id]?.attack = PressureAttack(raw, curve: curve, at: time)
+                }
                 events.append(BeatEvent(beat: 0, kind: .on, hit: hit))
                 continue
             }
@@ -165,7 +187,25 @@ struct HandEngine {
                     allowVibrato: mode == .vibrato, strokeCenter: center)
             }
             hit.strikes = nil
-            if stepped && previous != hit.pitch {
+            if let curve = config.pressureCurve, phrase != nil, settings.pressureRepeats.enabled {
+                // In Glide even tiny sensor noise changes the pitch. The
+                // pressure recognizer already checks continuous travel.
+                let blocked = config.pitchHeld || (stepped && previous != hit.pitch)
+                    || tones[f.id]?.stretchCents != nil || model.rockingNow(f.id)
+                if v.attack == nil { v.attack = PressureAttack(raw, curve: curve, at: time) }
+                if let velocity = v.attack?.update(
+                    raw, curve: curve, at: time, blocked: blocked, feel: settings.pressureRepeats.feel)
+                {
+                    phrase?.repeated = true
+                    hit.velocity = velocity
+                }
+            } else { v.attack = nil }
+            hit.phrase = phrase
+            hit.blend = config.blend
+            if phrase?.repeated == true {
+                hit.updateStrikes(wide: false)
+                v.sampledAt = hit.pitch
+            } else if stepped && previous != hit.pitch {
                 let wide = abs(hit.pitch - v.sampledAt) >= 6
                 hit.updateStrikes(wide: wide)
                 if wide || map.mode == .snap { v.sampledAt = hit.pitch }
@@ -240,19 +280,20 @@ final class HandPipeline: @unchecked Sendable {
     func configure(_ config: HandConfig, seed: Int? = nil, stop: Bool = false) {
         q.sync {
             let old = engine.config
-            if stop || old.layers != config.layers {
+            if stop {
                 publish(engine.reset(), at: now)
                 last.removeAll()
                 cancelClock()
-            } else if old.pedal && !config.pedal {
-                publish(engine.lift(), at: now)
+            } else {
+                if old.pedal && !config.pedal { publish(engine.lift(), at: now) }
+                if old.layers != config.layers { publish(engine.remix(config), at: now) }
             }
             if let seed { engine.serial = seed }
             engine.config = config
             if !last.isEmpty
                 && (old.pitchHeld != config.pitchHeld || old.free != config.free || old.settings != config.settings
                     || old.map != config.map || old.pressureCurve != config.pressureCurve
-                    || old.palette != config.palette)
+                    || old.palette != config.palette || old.blend != config.blend)
             {
                 settle()
             }

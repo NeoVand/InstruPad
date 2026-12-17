@@ -185,7 +185,7 @@ struct ParameterDisplay: View {
         case "Tremolo": return "Volume variation from rhythmic movement"
         case "Neural depth": return "How much your gestures reshape the tone"
         case "Motion": return "Response to fingertip speed"
-        case "Hand link": return "How much nearby fingers shape each note"
+        case "Hand link": return "Let held notes ring with shared harmonics"
         case "Area blend": return "Mixes in the second profile as contact widens"
         case "Light": return "Pressure where a quiet note begins to swell"
         case "Sense": return "Response to lighter touches"

@@ -8,6 +8,7 @@ struct ExpressionDisplay: Equatable {
     var link = 0.0
     var blend = 0.0
     var phase = 0.0
+    var resonance = 0.0
 
     mutating func include(_ tone: NeuralTone, level: Double) {
         let mix = unit(Double(tone.values[15]))
@@ -29,6 +30,7 @@ struct ExpressionDisplayFilter {
     private var motion = MotionEnvelope()
     private var link = MotionEnvelope()
     private var blend = MotionEnvelope()
+    private var resonance = MotionEnvelope()
     private var phase = 0.0
 
     mutating func sample(_ input: ExpressionDisplay, elapsed: Double) -> ExpressionDisplay {
@@ -40,11 +42,12 @@ struct ExpressionDisplayFilter {
         follow(&motion, input.motion)
         follow(&link, input.link)
         follow(&blend, input.blend)
+        follow(&resonance, input.resonance)
         phase =
             motion.value > 0
             ? (phase + dt * motion.value * 1.85).truncatingRemainder(dividingBy: 1) : 0
         return ExpressionDisplay(
             depth: depth.value, motion: motion.value, link: link.value,
-            blend: blend.value, phase: phase)
+            blend: blend.value, phase: phase, resonance: resonance.value)
     }
 }

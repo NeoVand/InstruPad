@@ -150,7 +150,7 @@ struct Guide: View {
                                 "Play chords in your scale. The chord keys show their notes. Each chord moves smoothly from the previous voicing."
                             ),
                             ("Space", "Hold to sustain notes. Release to lift the pedal."),
-                            ("B", "Hold pitch while rocking a finger for tremolo."),
+                            ("B", "Hold pitch and suppress repeated attacks while playing tremolo."),
                             ("Shift", "Hold for continuous bends or a brighter attack on the letter keys."),
                             ("Z   X", "Move the live notes down or up an octave."),
                             ("↓   ↑", "Lower or raise master volume by four percentage points."),
@@ -161,6 +161,18 @@ struct Guide: View {
                             (
                                 "Trackpad",
                                 "Slide to change pitch. Move up to brighten a note. In Guided or Snap, hold the second click, then pull sideways to bend."
+                            ),
+                            (
+                                "Legato",
+                                "Try Rosin & Air in Guided. Slide across an octave in one bow. Switch to Snap for a new bow on every note."
+                            ),
+                            (
+                                "Y",
+                                "Toggle pressure repeats. They start off. Choose Firm, Normal or Light under Pressure. Try Driftwood with Touch on, ease off a held note and press quickly again."
+                            ),
+                            (
+                                "Hand Link",
+                                "Hold a low note lightly, sound its octave and lift the upper finger. The gold center shows the resonance left in the low note."
                             ),
                             (
                                 "C",
@@ -186,6 +198,8 @@ struct Guide: View {
                                 "Previous or next sound. During playback the change applies to your loop. Use the bars menu to restore the recorded instruments."
                             ),
                             ("U", "Load Undertow and turn on neural expression."),
+                            ("O", "Cycle Stack, Rise and Morph. Try Sea Glass and press slowly through flute, violin and Undertow. The mix moves independently for each finger."),
+                            (",   .", "Comma bypasses rhythmic tremolo. Period mutes the echo. Tap again to restore the same settings. Both work during playback."),
                             ("N   T", "N toggles neural expression. T selects the next profile."),
                             (
                                 "I",

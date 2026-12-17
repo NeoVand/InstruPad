@@ -115,11 +115,12 @@ struct EffectsPanel: View {
                 MetalKnob("Compress", $s.scene.compression, preset.compression, 61)
             }
             Spacer(minLength: 0)
-            Reflections(delay: Double(s.parameters.delaySeconds), mix: s.scene.delay, feedback: s.scene.feedback)
+            Reflections(delay: Double(s.parameters.delaySeconds), mix: Double(s.parameters.delay), feedback: s.scene.feedback)
                 .frame(height: 15).padding(.horizontal, 15)
             Spacer(minLength: 0)
             HStack(spacing: 0) {
                 MetalKnob("Echo", $s.scene.delay, preset.delay, 77, glass: true)
+                    .modifier(EffectSwitch(name: "Echo", key: ".", bypassed: $s.echoBypassed))
                 MetalKnob("Feedback", $s.scene.feedback, preset.feedback, 61)
                 VStack(spacing: 7) {
                     Etch("Delay", 10, 1)

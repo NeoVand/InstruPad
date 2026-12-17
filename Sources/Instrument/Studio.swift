@@ -12,7 +12,16 @@ enum InputID: Hashable {
 @Observable final class Studio {
     let audio: Output
     let player: HandPipeline
-    var neural = NeuralSettings() { didSet { configure() } }
+    var neural = NeuralSettings() {
+        didSet {
+            if oldValue.tremoloBypassed != neural.tremoloBypassed {
+                loop.tremoloBypassed = neural.tremoloBypassed
+                auditionHand.config.settings.tremoloBypassed = neural.tremoloBypassed
+            }
+            configure()
+        }
+    }
+    var echoBypassed = false { didSet { apply() } }
     var pressureCurve = PressureCurve.gentle { didSet { configure() } }
     var showingKeys = false { didSet { if showingKeys { showingPressure = false } } }
     private(set) var playingKeys = Set<UInt16>()
@@ -110,7 +119,11 @@ enum InputID: Hashable {
     @ObservationIgnored private var pedaled: [Hit] = []
     @ObservationIgnored private var serial = 1000
     private var ptr: OpaquePointer { audio.synth.ptr }
-    var parameters: RSControls { scene.parameters(bpm: loop.bpm, volume: volume) }
+    var parameters: RSControls {
+        var result = scene.parameters(bpm: loop.bpm, volume: volume)
+        if echoBypassed { result.delay = 0 }
+        return result
+    }
     var preset: Int { Scene.library.firstIndex(where: { $0.name == scene.name }) ?? 0 }
     var starred: Bool { favorites.contains(scene) }
     var peak: Double { Double(rsPeak(ptr)) }
@@ -146,6 +159,7 @@ enum InputID: Hashable {
             let saved = try? JSONDecoder().decode(Settings.self, from: data)
         {
             neural = saved.neural ?? NeuralSettings()
+            echoBypassed = saved.echoBypassed ?? false
             pressureCurve = saved.pressureCurve ?? .gentle
             scene = saved.scene
             keymap = saved.map
@@ -176,6 +190,7 @@ enum InputID: Hashable {
             neural: NeuralSettings?, neuralMPE: Bool?, frames: Int?, pressureCurve: PressureCurve?
         var instruments: [PlaybackSound]?
         var mpeRoute: MPERoute?
+        var echoBypassed: Bool?
     }
     private struct Recording: Codable {
         var bars: Int, takes: [[BeatEvent]]
@@ -189,7 +204,7 @@ enum InputID: Hashable {
             scene: scene, map: keymap, volume: volume, raw: raw, tempo: loop.bpm, bars: loop.bars, mpe: mpe,
             neural: neural, neuralMPE: mpeRoute == .neural, frames: audio.preferredFrames,
             pressureCurve: pressureCurve,
-            instruments: loop.instruments, mpeRoute: mpeRoute)
+            instruments: loop.instruments, mpeRoute: mpeRoute, echoBypassed: echoBypassed)
         UserDefaults.standard.set(try? JSONEncoder().encode(settings), forKey: "session")
     }
     private let disk = DispatchQueue(label: "music.instrupad.save", qos: .utility)
@@ -236,28 +251,20 @@ enum InputID: Hashable {
         apply()
         let preset = old.name != scene.name || old.palette != scene.palette
         loop.changeSound(from: old, to: scene, replacing: preset ? Set(scene.layers.indices) : selectedSlots)
-        if old.layers != scene.layers || old.palette != scene.palette {
+        if old.layers != scene.layers || old.palette != scene.palette || old.layerMode != scene.layerMode {
             if auditioning {
                 auditionHand.changePreview(to: scene, on: ptr)
                 hits[.audition] = auditionHand.active.values.first
             }
             configure()
         }
-        for (index, layer) in scene.layers.enumerated() where old.layers[index] != layer {
-            for (key, var hit) in hits {
-                guard case .key = key else { continue }
-                let part = hit.layers[index]
-                guard part.enabled else { continue }
-                if part.patch != layer.patch || !layer.enabled || part.route != layer.route
-                    || part.octave != layer.octave
-                {
-                    end(key, immediate: true)
-                } else {
-                    hit.layers[index] = layer
-                    hits[key] = hit
-                    rsLevel(ptr, Int32(hit.id * 4 + index), Float(layer.gain), Float(layer.pan))
-                }
-            }
+        guard old.layers != scene.layers else { return }
+        for (key, var hit) in hits {
+            guard case .key = key else { continue }
+            let edit = hit.remix(scene.layers)
+            hits[key] = hit
+            perform(edit, on: ptr)
+            loop.record(edit)
         }
     }
     func undertow() {
@@ -436,7 +443,7 @@ enum InputID: Hashable {
         player.configure(
             HandConfig(
                 map: keymap, layers: scene.layers, settings: neural, free: bendFree, pedal: sustain,
-                pitchHeld: pitchHeld, pressureCurve: pressureCurve, palette: scene.palette),
+                pitchHeld: pitchHeld, pressureCurve: pressureCurve, palette: scene.palette, blend: scene.blend),
             seed: seed, stop: stop)
     }
     private func mirror(_ changes: [HandPipeline.Change], _ active: [Int: Hit]) {
@@ -447,7 +454,9 @@ enum InputID: Hashable {
                 let (pressure, slide) = hit.mpeExpression(route: mpeRoute)
                 if event.kind == .off {
                     midi.end(hit.id)
-                } else if event.kind == .on || (hit.strikes != nil && hit.source?.mode == .snap) {
+                } else if event.kind == .on || event.repeatAttack
+                    || (hit.strikes != nil && hit.source?.mode == .snap)
+                {
                     midi.begin(
                         hit.id, pitch: hit.soundingPitch, velocity: hit.velocity, pressure: pressure, slide: slide)
                 } else {
@@ -604,7 +613,8 @@ extension Studio {
         auditionHand = HandEngine()
         auditionHand.serial = 100_000_000
         auditionHand.config = HandConfig(
-            map: keymap, layers: scene.layers, settings: neural, pressureCurve: pressureCurve, palette: scene.palette)
+            map: keymap, layers: scene.layers, settings: neural, pressureCurve: pressureCurve, palette: scene.palette,
+            blend: scene.blend)
         let start = ProcessInfo.processInfo.systemUptime
         auditioning = true
         let timer = Timer(timeInterval: 1 / 90, repeats: true) { [weak self] timer in

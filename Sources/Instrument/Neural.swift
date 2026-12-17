@@ -40,6 +40,16 @@ struct NeuralSettings: Equatable, Codable {
     private(set) var oscillatorRate: MotionRate?
     private(set) var coast: Double?
     private(set) var aftertouchCurve: AftertouchCurve? = nil
+    private(set) var repeats: PressureRepeats? = nil
+    private(set) var muteTremolo: Bool? = nil
+    var tremoloBypassed: Bool {
+        get { muteTremolo == true }
+        set { muteTremolo = newValue ? true : nil }
+    }
+    var pressureRepeats: PressureRepeats {
+        get { repeats ?? PressureRepeats() }
+        set { repeats = newValue }
+    }
     var aftertouch: AftertouchCurve {
         get { aftertouchCurve ?? AftertouchCurve() }
         set { aftertouchCurve = newValue }
@@ -207,6 +217,7 @@ struct GestureModel {
     private var previous = [Int: Motion]()
     func strokeCenter(_ id: Int) -> Double? { previous[id]?.tracker.anchor }
     func stabilizedLoad(_ id: Int) -> Double? { previous[id]?.tracker.stabilizedLoad }
+    func rockingNow(_ id: Int) -> Bool { previous[id]?.tracker.rockingNow == true }
     private var lastSpan = 0.0, lastTime = 0.0
 
     mutating func predict(

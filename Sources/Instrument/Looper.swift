@@ -2,6 +2,15 @@ import Foundation
 import Observation
 import Resonator
 
+/// A missing phrase keeps the sample and strike policy of a pre-2.7 take.
+/// The hand number is assigned when resolving a take. Independently recorded
+/// gestures never excite each other, even on the same pitch.
+struct Phrasing: Codable {
+    var link: Float
+    var repeated = false
+    var hand: Int32 = 0
+}
+
 struct Hit: Codable {
     var id: Int
     var pitch, velocity, pressure, slide, x: Double
@@ -13,6 +22,8 @@ struct Hit: Codable {
     var neural: NeuralTone? = nil
     var touch: TouchDynamics? = nil
     var input: Routing? = nil
+    var phrase: Phrasing? = nil
+    var blend: LayerBlend? = nil
 
     // Preserve the scale degree for articulation and loop revoicing. Apply
     // the performer's signed deviation only when sounding the note.
@@ -25,15 +36,35 @@ struct BeatEvent: Codable {
     var beat: Double
     var kind: Kind
     var hit: Hit
+    var previous: PreviousMix? = nil
     enum Kind: String, Codable { case on, move, off }
+
+    var repeatAttack: Bool { kind == .move && hit.phrase?.repeated == true }
 }
 
 func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil) {
     let hit = event.hit
-    for (i, layer) in hit.layers.enumerated() where layer.enabled && (index == nil || i == index) {
+    if let previous = event.previous, event.kind == .move {
+        var before = hit
+        before.layers = previous.layers
+        before.blend = previous.blend
+        switchLayers(from: before, to: hit, on: synth)
+        return
+    }
+    let gains = hit.layerGains
+    for (i, layer) in hit.layers.prefix(3).enumerated() where layer.enabled && (index == nil || i == index) {
         let id = Int32(hit.id * 4 + i)
         let midi = Float(hit.soundingPitch + Double(12 * layer.octave))
         let attack = event.kind == .move && (hit.strikes ?? 0) & (1 << i) != 0
+        if let touch = hit.touch, let neural = hit.neural, event.kind != .off {
+            // Put motion and its spectrum on the same audio boundary. This
+            // also keeps a fast pressure repeat from losing its first frame.
+            rsFinger(
+                synth, id, event.kind == .on || attack, Int32(layer.patch), midi, Float(hit.velocity),
+                Float(hit.pressure), Float(hit.slide), Float(gains[i]), Float(layer.pan), Float(touch.level),
+                neural.color, hit.phrase?.hand ?? -1, hit.phrase?.link ?? 0)
+            continue
+        }
         switch attack ? .on : event.kind {
         case .on:
             if let touch = hit.touch {
@@ -90,8 +121,17 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     @ObservationIgnored private var edges: [Int] = []
     @ObservationIgnored private var active: [Int: Entry] = [:]
     private(set) var instruments: [PlaybackSound] = []
+    var tremoloBypassed = false {
+        didSet { if oldValue != tremoloBypassed { revoice(map) } }
+    }
     var score: [BeatEvent] { timeline.map(resolve) }
-    var noteEdges: [BeatEvent] { edges.map { resolve(timeline[$0]) } }
+    var noteEdges: [BeatEvent] {
+        edges.map {
+            var event = resolve(timeline[$0])
+            if event.repeatAttack { event.kind = .on }
+            return event
+        }
+    }
     @ObservationIgnored var onSave: () -> Void = {}
     var position: Double { playing ? current.truncatingRemainder(dividingBy: Double(beats)) : 0 }
 
@@ -111,7 +151,10 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     }
 
     func record(_ event: BeatEvent, at time: Double? = nil) {
-        if armed && !playing && event.kind == .on {
+        // A finger planted before arming can start a take on its next
+        // pressure attack. Capture a complete voice at that moment.
+        let starts = event.repeatAttack && held[event.hit.id] == nil
+        if armed && !playing && (event.kind == .on || starts) {
             armed = false
             recording = true
             play()
@@ -121,9 +164,12 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         let beat = min(
             Double(beats) - 0.0001,
             max(take.last?.beat ?? 0, ((time ?? now) - anchor) / secondsPerBeat - Double(cycle * beats)))
-        if event.kind != .on && held[event.hit.id] == nil { return }
+        if event.kind != .on && !starts && held[event.hit.id] == nil { return }
         held[event.hit.id] = event.kind == .off ? nil : event.hit
-        take.append(BeatEvent(beat: beat, kind: event.kind, hit: event.hit))
+        var captured = event
+        captured.beat = beat
+        if starts { captured.kind = .on }
+        take.append(captured)
     }
 
     func play() {
@@ -183,7 +229,8 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     // Only the takes that exist when the change is made follow the new sound.
     // An overdub can still have its own instrumentation.
     func changeSound(from old: Scene, to scene: Scene, replacing slots: Set<Int>) {
-        guard playing, count > 0, !slots.isEmpty || old.layers != scene.layers else { return }
+        guard playing, count > 0, !slots.isEmpty || old.layers != scene.layers || old.layerMode != scene.layerMode
+        else { return }
         var mix = instruments
         for i in mix.indices {
             mix[i].change(from: old, to: scene, replacing: slots)
@@ -211,7 +258,18 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         var event = entry.event
         let source = event.hit.source ?? Keymap(scale: .major, mode: .glide)
         event.hit.pitch = map.adapt(event.hit.pitch, from: source)
+        event.hit.phrase?.hand = Int32(entry.track + 1)
+        if let previous = event.previous, !instruments[entry.track].isOriginal {
+            // A playback override must affect both sides of a recorded edit.
+            // Otherwise a muted layer could leave its replacement hanging.
+            var before = event.hit
+            before.layers = previous.layers
+            before.blend = previous.blend
+            instruments[entry.track].apply(to: &before, wide: false)
+            event.previous = PreviousMix(layers: before.layers, blend: before.blend)
+        }
         instruments[entry.track].apply(to: &event.hit, wide: entry.wide)
+        if tremoloBypassed { event.hit.neural?.articulation?.tremolo = 0 }
         return event
     }
 
@@ -250,8 +308,27 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         }
     }
     private func makeScore() {
+        // A single planted finger can start multiple overdubs. Reassign
+        // collisions from the top of the available signed layer-ID range.
+        var used = Set<Int>()
+        var spare = Int(Int32.max) / 4
         timeline = takes.enumerated().flatMap { track, events in
-            events.map { Entry(event: $0, track: track) }
+            var ids = [Int: Int]()
+            return events.map { event -> Entry in
+                var entry = Entry(event: event, track: track)
+                let id = event.hit.id
+                if ids[id] == nil {
+                    if used.insert(id).inserted {
+                        ids[id] = id
+                    } else {
+                        while used.contains(spare) { spare -= 1 }
+                        used.insert(spare)
+                        ids[id] = spare
+                    }
+                }
+                entry.event.hit.id = -ids[id]!
+                return entry
+            }
         }.sorted { $0.event.beat < $1.event.beat }
         edges.removeAll(keepingCapacity: true)
         var sampledAt: [Int: Double] = [:]
@@ -260,8 +337,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             // has its own voice IDs until the original finger lifts.
             let event = timeline[i].event
             let hit = event.hit
-            if event.kind != .move { edges.append(i) }
-            timeline[i].event.hit.id = -hit.id
+            if event.kind != .move || event.repeatAttack { edges.append(i) }
             // A switch to a sampled instrument needs the interval since its
             // last sample start, even if the original layer was a synth.
             if event.kind == .on {

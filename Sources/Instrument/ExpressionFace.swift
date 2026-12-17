@@ -7,7 +7,7 @@ enum ExpressionDial {
         switch self {
         case .depth: return "Water rises with touch level and neural depth. "
         case .motion: return "The stream follows fingertip speed. "
-        case .link: return "Two lights show the spread of linked fingers. "
+        case .link: return "The lights follow finger spacing. Gold between them shows shared resonance. "
         case .blend: return "The imprint widens with the second profile mix. "
         }
     }
@@ -65,7 +65,13 @@ struct ExpressionFace: View {
             switch dial {
             case .depth: water(&ink, extent)
             case .motion: stream(&ink, extent, phase)
-            case .link: strands(&ink, extent)
+            case .link:
+                strands(&ink, extent)
+                if display.resonance > 0 {
+                    ink.opacity = (reading ? 0.12 : 0.92) * display.resonance
+                    glow(&ink, .zero, 0.54, Color(hex: 0xff9834))
+                    glow(&ink, .zero, 0.24, Color(hex: 0xfff4c6))
+                }
             case .blend: imprint(&ink, extent)
             }
             // Grazing reflection on the lens and a pool of refracted light

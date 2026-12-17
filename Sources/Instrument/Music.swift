@@ -124,6 +124,11 @@ struct Scene: Equatable, Codable {
     var delayBeats = 0.75
     // Factory sounds leave the player's neural profile untouched.
     var palette: VoicePalette? = nil
+    private(set) var blend: LayerBlend? = nil
+    var layerMode: LayerBlend {
+        get { blend ?? .stack }
+        set { blend = newValue == .stack ? nil : newValue }
+    }
 
     func parameters(bpm: Int, volume: Double) -> RSControls {
         RSControls(
@@ -141,6 +146,15 @@ struct Scene: Equatable, Codable {
         ],
         tone: 0.66, attack: 0.06, release: 0.41, vibrato: 0.14, reverb: 0.38, delay: 0.22, feedback: 0.36,
         compression: 0.38)
+    static let seaGlass = Scene(
+        name: "Sea Glass",
+        layers: [
+            Layer(15, 0.82, pan: -0.12, route: .melody), Layer(13, 0.72, pan: 0.11, route: .melody),
+            Layer(16, 0.68),
+        ],
+        tone: 0.58, attack: 0.12, release: 0.42, vibrato: 0.08, reverb: 0.37, delay: 0.05,
+        feedback: 0.23, compression: 0.34, drive: 0.04, blend: .morph)
+
     static let library = [
         Scene(
             name: "La Jolla", layers: [Layer(2, 0.72), Layer(0, 0.48, pan: -0.12), Layer(10, 0.19, 1, pan: 0.17)],
@@ -186,6 +200,6 @@ struct Scene: Equatable, Codable {
         Scene(
             name: "Driftwood", layers: [Layer(3, 0.83), Layer(2, 0.4, -1), Layer(5, 0.27)],
             tone: 0.52, attack: 0.13, release: 0.43, reverb: 0.27, delay: 0.19),
-        undertow,
+        undertow, seaGlass,
     ]
 }

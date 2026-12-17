@@ -19,6 +19,21 @@ import SwiftUI
             try TimingProbe.run()
             return
         }
+        if let index = args.firstIndex(of: "--render-sea-glass"), index + 1 < args.count {
+            try Bounce.write(
+                Bounce.seaGlassStudy(), beats: 16, bpm: 96,
+                parameters: Scene.seaGlass.parameters(bpm: 96, volume: 0.72),
+                to: URL(fileURLWithPath: args[index + 1]))
+            return
+        }
+        if let index = args.firstIndex(of: "--render-phrasing"), index + 1 < args.count {
+            let score = Bounce.phrasingStudy(legacy: args.contains("--bypass"))
+            var controls = Scene.undertow.parameters(bpm: 96, volume: 0.72)
+            controls.delay = 0.10
+            controls.reverb = 0.29
+            try Bounce.write(score, beats: 24, bpm: 96, parameters: controls, to: URL(fileURLWithPath: args[index + 1]))
+            return
+        }
         if let index = args.firstIndex(of: "--render-aftertouch"), index + 1 < args.count {
             try Bounce.write(
                 Bounce.aftertouchStudy(depth: args.contains("--bypass") ? 0 : 1), beats: 16, bpm: 80,
@@ -196,6 +211,10 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case 9 where studio.discovering: studio.audition()  // V
         case 24 where studio.discovering, 27 where studio.discovering: studio.rateSound(code == 24)
         case 8: studio.togglePressure()  // C
+        case 16: studio.neural.pressureRepeats.enabled.toggle()  // Y
+        case 31: studio.scene.layerMode = studio.scene.layerMode.next  // O
+        case 43: studio.neural.tremoloBypassed.toggle()  // comma
+        case 47: studio.echoBypassed.toggle()  // period
         case 33, 30: studio.adjustPressure(code == 33 ? -5 : 5)  // [ and ]
         case 12, 13: studio.pressureShortcut(light: code == 12)  // Q and W
         case 29 where studio.showingPressure:

@@ -49,12 +49,15 @@ struct ExpressionBank: View {
         GeometryReader { g in
             let d = min(151, g.size.height - 82, (g.size.width - 72) / 4.45)
             VStack(spacing: 0) {
-                HStack(spacing: 11) {
+                HStack(spacing: g.size.width < 725 ? 6 : 9) {
                     HardwareToggle(on: $s.neural.enabled).accessibilityLabel("Neural expression")
-                    Text("NEURAL EXPRESSION").tracking(2.5).font(.system(size: 12, weight: .semibold))
+                    Text(g.size.width < 745 ? "NEURAL" : "NEURAL EXPRESSION")
+                        .tracking(1.7).font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white).shadow(color: .black, radius: 2, y: 1)
                     KeyMark("N")
-                    Spacer()
+                    Spacer(minLength: 0)
+                    LayerModes(s: s)
+                    Spacer(minLength: 0)
                     KeyMark("T")
                     Selector(name: "Neural profile", value: s.neural.profile.rawValue, glass: true) {
                         ForEach(TouchProfile.allCases, id: \.self) { p in
@@ -76,7 +79,7 @@ struct ExpressionBank: View {
                             }
                         }
                     }
-                }.padding(.horizontal, 10)
+                }.padding(.horizontal, g.size.width < 755 ? 0 : 10)
                 Spacer(minLength: 0)
                 HStack(spacing: 0) {
                     MetalKnob("Depth", $s.neural.depth, 0.9, d, glass: true, expression: .depth)
@@ -90,6 +93,30 @@ struct ExpressionBank: View {
                     ContactRail().padding(.horizontal, g.size.height * 0.50).padding(.bottom, 1)
                 }
         }
+    }
+}
+
+private struct LayerModes: View {
+    let s: Studio
+    var body: some View {
+        let layered = s.scene.layers.filter { $0.enabled && $0.gain > 0 && $0.route.allows(.pad) }.count > 1
+        HStack(spacing: 4) {
+            KeyMark("O", size: 11)
+            ForEach(LayerBlend.allCases, id: \.self) { mode in
+                let selected = s.scene.layerMode == mode
+                let hint = layered || mode == .stack ? mode.hint : "Use two or more surface layers. Try Sea Glass."
+                Button {
+                    s.scene.layerMode = mode
+                } label: {
+                    Text(mode.rawValue).font(.system(size: 12, weight: .semibold))
+                        .frame(width: mode == .rise ? 41 : 52, height: 24)
+                }.buttonStyle(HardwareKey(lit: selected))
+                    .help(hint + "    O cycles layer modes")
+                    .accessibilityLabel(mode.rawValue + " layers")
+                    .accessibilityHint(hint)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }.accessibilityElement(children: .contain).accessibilityLabel("Layer mode")
     }
 }
 

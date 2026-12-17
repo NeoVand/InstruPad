@@ -105,16 +105,11 @@ private struct GestureLight {
     var loudest: NeuralTone?
     var strongest: MotionWave?
     var pressure = -1.0, depth = 0.0
-    var touchCount = 0
-    var furthestLeft = 1.0, furthestRight = 0.0
 
     mutating func add(_ hit: Hit) {
         // Older takes can contain neural expression without calibration data.
         // Keyboard events have neither and must never trigger pressure lights.
         guard hit.touch != nil || hit.neural != nil else { return }
-        touchCount += 1
-        furthestLeft = min(furthestLeft, hit.x)
-        furthestRight = max(furthestRight, hit.x)
         raw = max(raw, hit.touch?.input ?? hit.pressure)
         level = max(level, hit.touch?.level ?? hit.pressure)
         guard let tone = hit.neural else { return }
@@ -246,6 +241,8 @@ private struct GestureLight {
         waveID = touch.waveID
         let display = motionFilter.sample(touch.loudest?.partials, wave: touch.strongest, elapsed: elapsed * 0.032)
         if motion != display { motion = display }
+        // Only the return from the tuned strings lights the center of Link.
+        touch.expression.resonance = unit(sqrt(24 * Double(rsResonance(s.audio.synth.ptr))))
         let dials = expressionFilter.sample(touch.expression, elapsed: elapsed * 0.032)
         if expression != dials { expression = dials }
         send(.attack, currentIDs.isSubset(of: lastHitIDs) ? 0 : 1, decay: 0.85)
@@ -270,7 +267,7 @@ private struct GestureLight {
         send(.finger, touch.finger)
         send(.speed, touch.speed, decay: 0.76)
         send(.motion, max(touch.lfo, touch.speed, touch.tremolo), decay: 0.71)
-        send(.hand, touch.touchCount > 1 ? 0.4 + touch.furthestRight - touch.furthestLeft : 0)
+        send(.hand, max(touch.expression.link, dials.resonance))
         send(.blend, touch.blend)
         send(.expression, max(touch.speed, touch.blend, sqrt(touch.level), body, air))
     }

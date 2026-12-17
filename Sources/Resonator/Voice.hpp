@@ -3,6 +3,7 @@
 #include "Color.hpp"
 #include "Undertow.hpp"
 #include "PressureLayers.hpp"
+#include "Legato.hpp"
 
 namespace rs {
 
@@ -56,8 +57,7 @@ struct Voice {
     PressureLayers layers;
     bool sourceFinished = false;
     Stereo amp;
-    const Sample *sample[2]{};
-    double position[2]{}, ratio[2]{};
+    Legato recording;
     float acousticLow = 0, acousticFollow = 0;
     float peak = 0;
     float strokeGain = 1;
@@ -76,18 +76,8 @@ struct Voice {
         return contactNoise;
     }
 
-    void bindSample(int slot, int patchNumber, const std::vector<Sample>& all) {
-        float best = 1e9f;
-        for (const auto& s : all) {
-            if (s.patch != patchNumber) continue;
-            float distance = std::abs(current.midi - std::round(s.root));
-            if (distance < best) {
-                best = distance;
-                sample[slot] = &s;
-                position[slot] = s.start;
-                ratio[slot] = s.rate / (440.0 * std::exp2((s.root - 69.0) / 12.0));
-            }
-        }
+    void retarget(float midi, const std::vector<Sample>& all) {
+        if (recording) recording.retarget(midi, all);
     }
 
     void start(int noteID, int number, Expression e, float strike, uint32_t seed,
@@ -98,9 +88,8 @@ struct Voice {
         active = held = true;
         noiseState = seed | 1;
         // Instrument 16 is independent of region bank 16 (forte sax).
-        if (number >= 12 && number != 16) bindSample(0, number, all);
-        if (sample[0] && (number == 12 || number == 13)) bindSample(1, number + 4, all);
-        if (sample[0]) {
+        if (number >= 12 && number != 16) recording.start(number, e.midi, all);
+        if (recording) {
             // Break frequencies of the reed, bow, cello and air shelves.
             constexpr float edge[] = {1410, 2270, 860, 1960};
             acousticFollow = 1 - std::exp(-tau * edge[patch - 12] / rate);
@@ -137,18 +126,9 @@ struct Voice {
                   const std::array<Coeff, 3>& vowel) {
         const float hit = velocity * transient;
         const RSColor& prediction = color.c;
-        if (sample[0]) {
-            float x = sample[0]->read(position[0], step * ratio[0]);
+        if (recording) {
+            float x = recording.read(step);
             const float lean = prediction.aftertouch;
-            if (sample[1]) {
-                float y = sample[1]->read(position[1], step * ratio[1]);
-                float t = clamp((current.force - .24f) / .62f);
-                if (color.active) t = clamp(t + .74f * color.c.mix * (color.c.energy - .5f));
-                // Fade toward the forte take while the two recordings keep
-                // running in sync. Violin needs a small boost at the center.
-                t += (1 - t) * .78f * lean;
-                x = lerp(x, y, t) * (patch == 13 ? 1 + .5f*t*(1-t) : 1.f);
-            }
             // Raise the recording's own reed, rosin or breath texture,
             // including on a note that began on the loudest sample.
             acousticLow = lerp(acousticLow, x, acousticFollow);
@@ -302,7 +282,7 @@ struct Voice {
         }
         // Shift oscillator balance, FM index and vowel formants without
         // adding vibrato, changing the velocity or retriggering a voice.
-        if (c.aftertouch > 0 && !sample[0] && patch != 16) {
+        if (c.aftertouch > 0 && !recording && patch != 16) {
             shade += (1 - shade) * c.aftertouch * (patch == 1 ? .80f : .39f);
         }
         vibrato *= 1 - c.manual;
@@ -314,6 +294,12 @@ struct Voice {
 
         float hz = 440.f * std::exp2((current.midi + bend - 69.f) / 12);
         float stepDelta = (std::min(.42f, hz / rate) - step) / count;
+        if (recording) {
+            float t = clamp((current.force - .24f) / .62f);
+            if (color.active) t = clamp(t + .74f * c.mix * (c.energy - .5f));
+            t += (1 - t) * .78f * c.aftertouch;
+            recording.prepare(rate, age, step, target.midi, t, held);
+        }
         float dynamic;
         if (current.touchLevel >= 0) {
             // Start directly at the requested level. Follow pressure on moves
@@ -324,7 +310,7 @@ struct Voice {
             dynamic = (.24f + .89f * current.force) * (.45f + .65f * velocity);
         }
         if (color.active) dynamic *= 1 + .78f * c.mix * (c.energy - .5f);
-        if (!sample[0] && patch >= 12 && patch != 16) dynamic *= .38f;
+        if (!recording && patch >= 12 && patch != 16) dynamic *= .38f;
         float sustain = p.sustain;
         if (art.glow > 0 || art.depth > 0 || strokeGain != 1) {
             expressiveHold = true;
@@ -394,7 +380,7 @@ struct Voice {
         cutoff = std::min(cutoff, 4800.f) + excess / (1 + excess / 5800.f);
         Coeff tone(std::max(cutoff, hz * 1.34f), rate, damping);
         std::array<Coeff, 3> formant{tone,tone,tone};
-        if (patch >= 11 && patch != 16 && !sample[0]) {
+        if (patch >= 11 && patch != 16 && !recording) {
             formant[0] = Coeff(295 + 515 * shade, rate, .25f);
             formant[1] = Coeff(870 + 905 * shade, rate, .17f);
             formant[2] = Coeff(2350 + 500 * shade, rate, .12f);
@@ -413,7 +399,7 @@ struct Voice {
                              swirl, driftPhase, age == 0);
         } else if (color.active) {
             color.prepare(art, hz, rate, p.trim, patch, transient, click, gate,
-                          sample[0] != nullptr, count, noiseState, age == 0);
+                          bool(recording), count, noiseState, age == 0);
         }
         // A new timbre on a held note fades in over the outgoing voice's
         // short release, even for slow swells and near-instant plucks.
@@ -431,7 +417,7 @@ struct Voice {
         // Equalize the two resonances across patches before the voice's
         // shared gain ramp. Acoustic fallback has its own gain compensation.
         float layerTrim = layered ? gate * (.83f + .17f*velocity) / p.trim : 0;
-        if (!sample[0] && patch >= 12 && patch < 16) layerTrim /= .38f;
+        if (!recording && patch >= 12 && patch < 16) layerTrim /= .38f;
         for (int i=0; i<count; ++i) {
             step += stepDelta;
             amp = amp + increment;
@@ -464,7 +450,7 @@ struct Voice {
         driftPhase = wrap(driftPhase + seconds * (patch == 2 ? 3.37f : .188f + .021f * speed));
         vibratoPhase = wrap(vibratoPhase + seconds * speed);
         if ((sustain < .0001f && decayLevel < .0001f && !(expressiveHold && held))
-            || (sample[0] && position[0] >= sample[0]->end)) sourceFinished = true;
+            || recording.finished()) sourceFinished = true;
         if (release < 1e-4f || (sourceFinished && !layers.sounding() && !(held && current.touchLevel >= 0)))
             active = false;
     }
