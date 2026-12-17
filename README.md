@@ -6,9 +6,25 @@ InstruPad is a native macOS instrument for an Apple trackpad and the Mac typing 
 
 [Get the Mac app](https://github.com/NeoVand/InstruPad/releases/latest) · [Build from source](#build-from-source) · [Player’s guide](Docs/Guide.md) · [Keyboard map](Docs/Images/keys.jpg) · [MPE setup](Docs/Guide.md#midi-and-touch-hardware)
 
-![InstruPad playing Undertow in D major pentatonic with three fingers on the trackpad](Docs/Images/console.jpg)
+## The Last Light
 
-## Hear 15 seconds of InstruPad 2.7
+[**▶ Watch with sound · 22 seconds**](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/the-last-light.mp4) · [Follow the score](Tests/InstrumentTests/TheLastLight.swift)
+
+[![A solo violin holds D5 above cello and koto. A turquoise trace follows the fingertip’s pitch changes. Select the silent preview to hear the performance.](Docs/Video/vibrato.gif)](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/the-last-light.mp4)
+
+Listen to the violin at **0:11**. As the finger rocks on the high D, the vibrato grows wider and then settles while the cello holds steady. The line below the water shows how far the finger bends the note in cents. The violin recording has a little vibrato of its own.
+
+*The Last Light* is an original eight-bar piece in D minor for solo violin, cello and koto. InstruPad’s hand engine interprets simulated touches at 120 Hz. The same note events drive the stereo recording and the Metal water. The title and pitch trace are overlays for the film.
+
+**Try it yourself.** Select **Rosin & Air**, choose **Guided** and set **Finger vib** to **37 cents**. Let a note settle, then rock your finger gently from side to side within its lane. Stop rocking while you keep the note down.
+
+## Midnight Cove · InstruPad 2.8
+
+![The InstruPad 2.8 console playing Undertow with three independent contacts in blue, opal and coral](Docs/Images/console.jpg)
+
+Each fingertip displaces the water. Light bends through the moving surface and gathers into bright threads where the rays meet. Press harder to bring out amber and coral, then lift to watch the ripples cross.
+
+## Hear how phrasing changes a performance
 
 [**Play the phrase**](Docs/Audio/phrasing.m4a?raw=true) · [**Compare the same gestures with the new phrasing bypassed**](Docs/Audio/phrasing-before.m4a?raw=true)
 
@@ -87,6 +103,8 @@ open dist/InstruPad.app
 ```
 
 The script builds for the current Mac and applies an ad hoc signature. The [prebuilt app](https://github.com/NeoVand/InstruPad/releases/latest) targets Apple silicon and is not notarized. macOS may block a downloaded copy. You can build it locally with the commands above.
+
+To render *The Last Light* yourself, run [`Tools/Performance/render.sh`](Tools/Performance/render.sh) on a Metal-capable Mac with FFmpeg and libx264 installed. It writes the stereo MP4 and silent preview to `Docs/Video`. The offline render uses no microphone or physical trackpad.
 
 ### Trackpad access and privacy
 

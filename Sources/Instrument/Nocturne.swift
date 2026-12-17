@@ -23,6 +23,90 @@ private enum CurrentTexture {
     }()
 }
 
+/// A continuous glass moulding with four high shoulders and a thinner
+/// waist between the dials. All reflections follow the same pair of curves.
+private struct CurrentGlass {
+    let size: CGSize
+    private var h: CGFloat { size.height }
+    private var w: CGFloat { size.width }
+    private var mid: CGFloat { h * 0.515 }
+
+    private func edge(_ side: CGFloat, inset: CGFloat = 0) -> Path {
+        // Each end tapers past the last dial. Horizontal tangents keep
+        // neighbouring lobes continuous when the console resizes.
+        let heights: [CGFloat] = [0, 0.294, 0.16, 0.301, 0.15, 0.292, 0.168, 0.298, 0]
+        var path = Path()
+        var point = CGPoint(x: 0, y: mid)
+        path.move(to: point)
+        for i in 1...8 {
+            let t = i == 8 ? 1 : 0.50 + CGFloat(i - 4) * 0.113
+            let y = mid + side * h * max(0, heights[i] - inset)
+            let next = CGPoint(x: w * t, y: y)
+            let span = (next.x - point.x) * 0.41
+            path.addCurve(
+                to: next, control1: CGPoint(x: point.x + span, y: point.y),
+                control2: CGPoint(x: next.x - span, y: next.y))
+            point = next
+        }
+        return path
+    }
+
+    func render(_ ctx: inout GraphicsContext, points: [ConsoleLights.Point], energy: Double, reduced: Bool) {
+        let top = edge(-1)
+        let bottom = edge(1)
+        var body = top
+        body.addPath(bottom)
+        let opal = Gradient(colors: [
+            .clear, Color(hex: 0x88d9ff), Color(hex: 0xa8b2ff), Color(hex: 0x6ef1e2),
+            Color(hex: 0xffb48a), Color(hex: 0xc59cfe), .clear,
+        ])
+        let light = GraphicsContext.Shading.linearGradient(
+            opal, startPoint: .zero, endPoint: CGPoint(x: w, y: 0))
+        let deep = Gradient(colors: [
+            Color(hex: 0x19405e), Color(hex: 0x03101b), Color(hex: 0x061b2a), Color(hex: 0x084159),
+        ])
+        ctx.fill(
+            body, with: .linearGradient(
+                deep, startPoint: CGPoint(x: 0, y: h * 0.22), endPoint: CGPoint(x: 0, y: h * 0.81)))
+        var rim = ctx
+        rim.opacity = 0.56 + 0.35 * energy
+        rim.stroke(top, with: light, lineWidth: 1.1)
+        rim.stroke(bottom, with: light, lineWidth: 0.82)
+        var inside = ctx
+        inside.clip(to: body)
+        inside.blendMode = .plusLighter
+        for (width, alpha) in [(0.016, 0.12), (0.039, 0.06), (0.074, 0.032)] {
+            inside.opacity = alpha * (1 + energy)
+            inside.stroke(top, with: light, lineWidth: h * width)
+            inside.stroke(bottom, with: light, lineWidth: h * width * 1.26)
+        }
+        let rect = CGRect(x: 0, y: mid - h * 0.29, width: w, height: h * 0.70)
+        inside.opacity = 0.27 + 0.15 * energy
+        inside.draw(CurrentTexture.image, in: rect)
+        // Opposing sweeps of light converge where the glass gets thin.
+        inside.opacity = 0.24 + 0.14 * energy
+        inside.stroke(edge(1, inset: 0.026), with: light, lineWidth: 0.69)
+        for (t, color) in [(0.274, Color.moss), (0.5, Color(hex: 0x8ad2ff)), (0.726, Color(hex: 0xff946f))] {
+            let focus = CGPoint(x: w * t, y: mid + h * 0.141)
+            inside.fill(
+                body, with: .radialGradient(
+                    Gradient(colors: [.white, color.opacity(0.69), .clear]),
+                    center: focus, startRadius: 0, endRadius: h * 0.215))
+        }
+        for point in points {
+            let tint: Color = point.stage == 2 ? Bank.layer(2).light : point.stage == 1 ? Bank.layer(1).light : .moss
+            let x = w * point.x
+            let spread = (0.065 + 0.073 * point.width) * w
+            let gleam = Gradient(colors: [.white, tint.opacity(0.63), tint.opacity(0.14), .clear])
+            let area = CGRect(x: x - spread, y: 0, width: spread * 2, height: h)
+            inside.opacity = (0.12 + 0.39 * point.strength) * (reduced ? 0.45 : 1)
+            inside.fill(
+                Path(area), with: .radialGradient(
+                    gleam, center: CGPoint(x: x, y: mid + h * 0.19), startRadius: 0, endRadius: spread))
+        }
+    }
+}
+
 /// Current width reflects the area of the contact. The primary and secondary
 /// clicks throw amber and violet light through the material under that finger.
 struct NeuralCurrent: View {
@@ -34,30 +118,7 @@ struct NeuralCurrent: View {
         let points = lights?.points ?? []
         let energy = (lights?[.expression] ?? 0) * (reduceMotion ? 0.38 : 1)
         Canvas { ctx, size in
-            let w = size.width
-            let h = size.height
-            let mid = 0.515 * h
-            let rect = CGRect(x: 0, y: mid - h * 0.49, width: w, height: h * 0.98)
-            var glass = ctx
-            glass.opacity = 0.67 + energy * 0.28
-            glass.draw(CurrentTexture.image, in: rect)
-            if !points.isEmpty {
-                var light = ctx
-                light.blendMode = .sourceAtop
-                for p in points {
-                    let tint: Color = p.stage == 2 ? Bank.layer(2).light : p.stage == 1 ? .sunlight : .moss
-                    let x = w * p.x
-                    let spread = (0.085 + 0.105 * p.width) * w
-                    let gleam = Gradient(colors: [.white, tint, tint.opacity(0.48), .clear])
-                    let area = CGRect(x: x - spread, y: 0, width: spread * 2, height: h)
-                    light.opacity = (0.38 + 0.61 * p.strength) * (reduceMotion ? 0.45 : 1)
-                    light.fill(
-                        Path(area),
-                        with: .radialGradient(
-                            gleam,
-                            center: CGPoint(x: x, y: mid), startRadius: 0, endRadius: spread))
-                }
-            }
+            CurrentGlass(size: size).render(&ctx, points: points, energy: energy, reduced: reduceMotion)
         }
         .mask(
             LinearGradient(

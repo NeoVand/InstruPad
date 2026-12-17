@@ -17,20 +17,28 @@ kernel void wakeField(constant float4 *p [[buffer(0)]],
     if (any(id >= uint2(p[1].xy))) return;
     float2 uv = (float2(id) + .5) / p[1].xy;
     float2 dim = p[0].yz / p[1].w;
-    float pressure = 0., contact = 0.;
+    float pressure = 0., contact = 0., warmth = 0., stir = 0.;
     for (uint i=0; i<uint(p[1].z); ++i) {
         constant float4 *a = p + 14 + 9*i;
         float4 pt = a[0], tone = a[1], motion = a[2], note = a[3];
         float4 force = a[6], shape = a[8];
         float2 d = (uv - pt.xy) * dim;
         float width = max(9., note.w * (.68 + .06*tone.y) / p[1].w);
-        if (dot(d,d) > width*width*25.) continue;
+        float range = dot(d,d)/(width*width);
+        if (range > 64.) continue;
         // Preserve the contact's orientation. A broader ellipse moves more
         // water without tying its pitch or the dry note level to that area.
         float2 across = float2(-shape.y,shape.x);
         float aspect = 1. + .77 * max(0.,shape.z-1.);
         float2 local = float2(dot(d,shape.xy)/aspect, dot(d,across)*aspect) / width;
         float r2 = dot(local,local);
+        // Store the colour of this patch of water, not a screen-space tint.
+        // Soft notes catch opal. Pressing through a detent reflects sunset.
+        float heat = .84*smoothstep(.36,.83,pt.z) + .42*note.x + .30*force.x;
+        float amount = pt.w * (1.-smoothstep(33.,64.,range));
+        warmth = max(warmth, amount * saturate(heat) * exp(-.030*(r2+range)));
+        stir = max(stir, amount * exp(-.052*r2) * (.24+.39*pt.z+.53*motion.z+.13*force.x));
+        if (range > 25.) continue;
         float contactWeight = exp(-r2*.87) * pt.w;
         float front = dot(d/width,motion.xy);
         float energy = .92 + 1.46*pt.z + .41*force.x + .24*note.x + .25*tone.w;
@@ -60,7 +68,7 @@ kernel void wakeField(constant float4 *p [[buffer(0)]],
             contact += impulse*.5;
         }
     }
-    forcing.write(half4(pressure,contact,0.,0.),id);
+    forcing.write(half4(pressure,contact,warmth,stir),id);
 }
 
 // A two-dimensional damped wave equation. Use both diagonals to keep the
@@ -89,7 +97,7 @@ kernel void propagate(constant float4 *p [[buffer(0)]], constant uint &clear [[b
     float2 edge = float2(min(id,dims-1u-id));
     float margin = 1.-smoothstep(0.,12.,min(edge.x,edge.y));
     float pull = .065 * saturate(input.y);
-    float target = input.x / max(.28,input.y);
+    float target = input.x * rsqrt(.0784 + input.y*input.y);
     float damping = .984 - .26 * margin - .18 * saturate(input.y);
     float velocity = damping*state.y + .367*lap + pull*(target-state.x);
     float height = (state.x + velocity)*.999;
@@ -110,6 +118,64 @@ vertex Quad plane(uint i [[vertex_id]]) { return cover(i); }
 
 constexpr sampler linearFilter(coord::normalized,address::clamp_to_edge,filter::linear,mip_filter::linear);
 constexpr sampler bilinear(coord::normalized,address::clamp_to_edge,filter::linear);
+
+// Gradient and height for four directions of deep water gravity waves.
+// k is the angular wave number per point. Shorter waves have faster phases.
+float3 waveBand(float2 x, float time, float4 dx, float4 dy, float4 k, float4 phase, float4 slope) {
+    k *= 1.65;
+    phase += (dx*x.x + dy*x.y)*k - time*sqrt(7.*k);
+    float4 grad = slope*cos(phase);
+    return float3(dot(dx,grad),dot(dy,grad),dot(slope/k,sin(phase)));
+}
+
+struct Sun {
+    float4 pos [[position]];
+    float2 incident;
+    float tint;
+};
+
+vertex Sun solarRay(uint v [[vertex_id]], uint row [[instance_id]],
+                    constant float4 *p [[buffer(0)]], constant float4 &optics [[buffer(1)]],
+                    texture2d<float> surface [[texture(0)]], texture2d<float> forcing [[texture(1)]]) {
+    float2 uv = (float2(v>>1,row+(v&1))-optics.x)/p[1].xy;
+    float2 dim = p[0].yz / p[1].w;
+    float2 x = uv * dim;
+    float t = p[0].x;
+    float3 wave = waveBand(x,t,float4(.94,-.57,-.83,.12),float4(.34,.82,-.56,-.993),
+        float4(.032,.044,.038,.054),float4(.6,4.3,1.2,2.8),float4(.136,.122,.11,.107));
+    wave += waveBand(x,t,float4(.71,-.21,-.992,.47),float4(.704,-.978,.125,-.883),
+        float4(.065,.087,.059,.078),float4(3.7,.2,4.9,2.),float4(.094,.08,.088,.072));
+    wave += waveBand(x,t,float4(-.67,.89,.06,-.38),float4(.742,-.456,.998,.925),
+        float4(.118,.098,.132,.106),float4(2.5,5.2,3.2,.1),float4(.038,.042,.031,.037));
+    wave += waveBand(x,t,float4(-.41,.27,.74,-.93),float4(.912,-.963,.673,-.368),
+        float4(.181,.158,.149,.204),float4(.25,1.72,4.21,.91),float4(.009,.014,.011,.007));
+    wave *= optics.y;
+    float2 dx = float2(1.5/p[1].x,0.);
+    float2 dy = float2(0.,1.5/p[1].y);
+    float2 slope = float2(surface.sample(bilinear,uv+dx).r-surface.sample(bilinear,uv-dx).r,
+                          surface.sample(bilinear,uv+dy).r-surface.sample(bilinear,uv-dy).r);
+    slope *= p[1].xy / (3.*dim);
+    // Saturate only the steepest contact walls to keep rays inside the apron.
+    const float relief = 1.9;
+    wave.xy += relief*slope*rsqrt(1.+18.*dot(slope,slope));
+    wave.z += relief*surface.sample(bilinear,uv).r;
+    float3 normal = normalize(float3(-wave.xy,1.));
+    float3 sun = normalize(float3(-.19,.24,-1.));
+    float3 ray = refract(sun,normal,1./1.333);
+    float3 flat = refract(sun,float3(0.,0.,1.),1./1.333);
+    const float depth = 166.;
+    // Intersect the transmitted ray with the floor, relative to still water.
+    float2 hit = x + (depth+wave.z)*ray.xy/(-ray.z) - depth*flat.xy/(-flat.z);
+    return {float4(hit/dim*float2(2.,-2.) + float2(-1.,1.),0.,1.),uv*optics.zw,forcing.sample(bilinear,uv).b};
+}
+
+fragment half4 irradiance(Sun patch [[stage_in]]) {
+    // The inverse area ratio conserves flux. Bound the singularity where
+    // a triangle collapses to a hairline, approximating a finite sun disc.
+    float2 a = dfdx(patch.incident), b = dfdy(patch.incident);
+    float flux = min(14.,abs(a.x*b.y - a.y*b.x));
+    return half4(flux,flux*patch.tint,0.,1.);
+}
 
 // Broad slopes carry suspended points of light and bend the capillary
 // crest from each detent. Evaluate in points so Retina scale has no effect.
@@ -137,52 +203,33 @@ float2 seafoam(float2 p, float time) {
     return float2(surface,coords.y);
 }
 
-float3 drift(float2 pos, float time, float energy, float foam) {
+// A single breaking crest. Warp the spray in the travelling frame so the
+// short waves roll with the long ones when a finger displaces the surface.
+float3 breaker(float2 pos, float t, float spray, float stir, float warmth) {
     float x = pos.x;
-    // Four sets pass over one another in depth. Evaluate all four crests
-    // together, with distinct amplitudes, wavelengths and periods.
-    float4 phase = x * float4(11.,12.5,9.8,10.3) + time * float4(.19,-.26,.29,-.33);
-    const float4 center = float4(.208,.355,.508,.734);
-    float4 y = center;
-    y += float4(.054,.063,.067,.092)*sin(phase+float4(2.9,-.4,3.9,1.8));
-    y += .035*sin(phase*float4(1.9,1.67,2.52,1.61)+time*.31+float4(1.2,2.9,-1.2,-2.9));
-    y += .011*sin(phase*float4(4.6,3.4,4.9,3.14)-time*.71+float4(2.,3.,1.,.2));
-    y += .004*sin(phase*float4(12.1,12.5,11.6,9.1)+time*.59);
-    // A steeper face near the crest and long, soft trailing slope.
-    y -= .017 * smoothstep(.01,.117,center-y);
-    float4 distance = pos.y - y;
-    // Deform a single patch of capillary detail continuously across the
-    // crests, avoiding a visible seam when two sets cross.
-    float4 proximity = exp(-612.*distance*distance);
-    float closest = dot(proximity,distance) / max(.06,dot(proximity,float4(1.)));
-    float2 u = float2(740.*pos.x,440.*(closest*.62+.38*pos.y));
-    float2 ripples = seafoam(u,time);
-    float4 edge = distance + ripples.x*.008;
-    float4 shine = .5+.5*cos(phase*1.91+float4(-1.,3.,-.5,2.6)+time*.31);
-    float mask = saturate(dot(proximity,float4(1.)));
-    float strength = saturate(dot(proximity,shine));
-    float4 key = float4(.32,.96,.58,1.);
-    float crest = saturate(dot(exp(-abs(edge)*240.),key*shine));
-    float sky = saturate(dot(exp(-abs(edge)*42.),key));
-    float broad = saturate(.44+.38*ripples.x);
-    float threads = pow(.5+.5*sin(ripples.y*.14+ripples.x*1.7),5.);
-    float facing = smoothstep(-.033,.002,closest+(.011*ripples.x));
-    float3 water = float3(.006,.031,.054);
-    float sheen = saturate(.51+.89*ripples.x);
-    float ridge = saturate(-dfdy(ripples.x) * 4. - dfdx(ripples.x)*1.5);
-    water += float3(.024,.215,.236)*ridge*sky*(.3+strength);
-    water += float3(.12,.35,.57)*mask*mask*(1.-facing)*threads*sheen;
-    water += float3(.019,.245,.255) * mask * (1.-facing) * (.13+strength+sheen*.75);
-    water += float3(.019,.11,.20) * broad * threads * (.06 + .69*mask);
-    water += float3(.01,.083,.13)*(.42+.62*ripples.x)*broad;
-    water += float3(.05,.24,.3)*sky*(.39+threads)*(.27+strength+.51*energy);
-    water += float3(.25,.9,.84)*crest*(1.+threads*.75);
-    water += float3(.43,1.,.87)*foam*(mask*.52+sky+2.*crest+.22)*(.44+strength);
+    float bend = .446 - .118 * x
+               + .080*sin(10.7*x-.42*t-2.72) + .034*sin(17.*x+.51*t+.35)
+               + .012*sin(36.*x+.76*t-1.2) + .006*sin(71.*x-.88*t);
+    float d = (pos.y-bend)*446.;
+    float2 grain = seafoam(float2(745.*x-11.*t,d*.51+pos.y*104.),t);
+    float face = d + 7.2*grain.x;
+    float veil = exp(-abs(face)*.071);
+    float curl = pow(.5+.5*sin(20.*x-.65*t + grain.x*.54 -1.22),2.);
+    float filament = pow(.5+.5*sin(grain.y*.087 + grain.x*2.1),6.);
+    float edge = exp(-abs(face)*.51);
+    float froth = smoothstep(.12,.92,abs(grain.x)) + filament*.67;
+    float sprayCloud = exp(-abs(d+11.)*.037)*spray*(1.5+2.*curl);
+    float shine = (edge+veil*.36)*(.43+froth+.44*filament);
+    shine *= .17+.79*curl+.68*stir;
+    float3 tint = mix(float3(.09,.91,.87),float3(1.,.41,.105),warmth);
+    float3 water = tint * (shine + veil*(.1+.15*curl)) + float3(.68,.98,1.)*(shine*shine*.55+sprayCloud);
+    water += float3(.084,.24,.47)*filament*exp(-abs(d)*.036)*(.36+froth);
     return water;
 }
 
 fragment half4 glint(Quad q [[stage_in]], constant float4 *p [[buffer(0)]],
-                      texture2d<float> surface [[texture(0)]], texture2d<half> bed [[texture(1)]]) {
+                     texture2d<float> surface [[texture(0)]], texture2d<half> bed [[texture(1)]],
+                     texture2d<float> light [[texture(2)]], texture2d<float> forcing [[texture(3)]]) {
     float2 x = q.uv;
     float2 dim = p[0].yz / p[1].w;
     float time = p[0].x * .74;
@@ -225,31 +272,61 @@ fragment half4 glint(Quad q [[stage_in]], constant float4 *p [[buffer(0)]],
         float crest = 26.+travel;
         if (r > crest+70. || fade <= 0.) continue;
         float2 radial = delta / max(1.,r);
-        float d = r - crest + dot(radial, waves*23.+dh*5.);
-        float width = 4.5+2.5*deep+7.*t;
+        float d = r - crest + dot(radial, waves*43.+dh*10.);
+        float width = 6.+3.*deep+7.*t;
         float u = d/width;
-        float line = exp(-u*u*37.);
+        // Only sun-facing portions of a ripple catch a bright reflection.
+        float caustic = light.sample(bilinear,x).r;
+        float glancing = smoothstep(-.02,.115,dot(radial,waves)-.043*radial.y);
+        float line = exp(-u*u*9.)*(.12+.64*glancing+.55*smoothstep(1.,6.,caustic));
         float shoulder = exp(-u*u*.12);
         float wake = exp(-max(0.,-d)*.026) * (1.-smoothstep(0.,.75,u));
         float strength = fade*(.82+.18*deep);
-        float radiance = (.41*line+.185*shoulder+.17*wake)*strength;
+        float radiance = (.36*line+.112*shoulder+.09*wake)*strength;
         if (p[2].w > 0.) {
             radiance = .62*exp(-r*r*.00026)*strength;
         } else {
-            capillary += radial*(.18*line-.085*shoulder)*strength;
-            colorLight += float3(1.,.98,.89)*line*strength*(.05+.23*saturate(dot(radial,float2(-.6,-.8))));
+            capillary += radial*(.12*line-.042*shoulder)*strength;
+            colorLight += float3(1.,.98,.89)*line*strength*(.05+.24*glancing);
         }
         colorLight += stageTint(tap.w)*radiance;
         colorWeight += radiance;
     }
     float2 slope = waves + dh + capillary;
-    float agitation = saturate(length(dh)*4.1);
-    float2 rippled = x - (dh + capillary)*33./dim;
-    float3 water = drift(rippled, time, p[0].w, scattering);
-    float3 lagoon = float3(bed.sample(linearFilter,x + slope*.09).rgb);
-    water += lagoon * float3(.015,.05,.073)*(.4+agitation);
-    float sheen = max(0.,.17 - abs(dh.y-.18)) * 5.8;
-    water += (float3(.04,.25,.32) + float3(.19,.46,.53)*sheen+scattering*.32)*agitation;
+    float agitation = saturate(length(dh)*3.4);
+    float2 rippled = x - (dh + capillary)*28./dim;
+    float2 material = forcing.sample(bilinear,x).ba;
+    float stir = saturate(material.y + agitation*.39);
+    float2 h = .96/float2(light.get_width(),light.get_height());
+    float2 uv = x - (.36*dh + capillary)*17./dim;
+    float2 beam = light.sample(bilinear,uv).rg*.24;
+    beam += .08*(light.sample(bilinear,uv+h).rg + light.sample(bilinear,uv-h).rg
+                 +light.sample(bilinear,uv+float2(h.x,-h.y)).rg + light.sample(bilinear,uv+float2(-h.x,h.y)).rg);
+    beam += .11*(light.sample(bilinear,uv+float2(h.x,0.)).rg + light.sample(bilinear,uv-float2(h.x,0.)).rg
+                +light.sample(bilinear,uv+float2(0.,h.y)).rg + light.sample(bilinear,uv-float2(0.,h.y)).rg);
+    float warmth = smoothstep(.065,.65, .51*beam.g/max(.08,beam.r)+.79*material.x);
+    // Rock and suspended haze supply low contrast material. The highlights
+    // and the colour of the light come directly from the projected waves.
+    float3 lagoon = float3(bed.sample(linearFilter,x + slope*.047).rgb);
+    float depth = smoothstep(.04,.8,x.y);
+    float transmission = .17+.68*depth+.48*stir;
+    float3 water = mix(float3(.004,.038,.091),float3(.005,.082,.115),depth);
+    water += lagoon * float3(.096,.165,.176) * (.68 + .66*lagoon.r);
+    float opal = saturate(.42+2.2*waves.x-1.7*waves.y + dh.x + .28*cos(12.*x.x));
+    float3 aqua = mix(float3(.026,.43,.78),float3(.035,.96,.49),saturate(opal+.29*depth));
+    float3 sunset = mix(float3(.98,.102,.205),float3(1.,.51,.086),opal);
+    float3 tint = mix(aqua,sunset,warmth);
+    float flux = max(0.,beam.r-.76);
+    float filament = .142*flux/(1.+flux*.069);
+    float3 inner = mix(float3(.33,.8,.92),float3(1.,.83,.39),warmth);
+    water += transmission*(tint*filament+inner*(.45*smoothstep(6.,19.,flux)));
+    water += breaker(rippled,time,scattering,stir,warmth)*(.70+.25*p[0].w);
+    // Glancing reflections flicker on the actual slopes around each hand.
+    float shine = exp(-31.*abs(dh.y-.22+waves.x*.68));
+    float opaline = saturate(.5+.5*sin(dot(slope,float2(13.,9.))+x.x*17.-time*.42));
+    float3 rim = mix(tint,mix(float3(.68,.34,1.),float3(1.,.28,.29),warmth),opaline*.62);
+    water += rim*(agitation*.34 + shine*(stir+agitation)*.61 + warmth*.25);
+    water += (.15 + .65*stir)*scattering*inner + stir*shine*shine*float3(.85,.85,.75);
     water = water*(1.-min(.79,colorWeight*.81)) + colorLight/max(1.,colorWeight);
     return half4(half3(water),1.);
 }
@@ -353,34 +430,34 @@ fragment half4 lens(Drop q [[stage_in]], texture2d<float> lines [[texture(0)]],
     float d = r-1.;
     float aa = max(.012,.75*fwidth(d));
     float coverage = 1.-smoothstep(-aa,aa,d);
-    float3 salt = mix(float3(.24,.71,1.),float3(.17,1.,.84),live);
     float held = saturate(gesture.x);
     float3 accent = stageTint(gesture.x);
-    float3 ice = mix(float3(.54,.94,1.), float3(.93,1.,.90), saturate(gesture.x-1.));
-    salt = mix(salt, float3(.94,.99,.65), shape.w*.54);
+    float hot = smoothstep(.4,.84,pt.z+.23*note.x);
+    float3 salt = mix(float3(.18,.59,1.),float3(.08,.95,.84),live);
+    salt = mix(salt,float3(1.,.43,.18),hot);
     salt = mix(salt,accent,held);
-    ice = mix(ice,mix(accent,float3(1.),.35),held);
     angle = atan2(dir.y,dir.x);
-    float3 iridescence = mix(ice,salt,.5+.5*sin(angle*2. + time*.16));
-    float2 sampleUV = (q.pos.xy - u*note.w*(.39-.68*r*r))/dims;
-    float3 refraction = lines.sample(linearFilter,sampleUV,level(.7)).rgb;
-    float fresnel = smoothstep(.43,.99,r);
+    float2 sampleUV = (q.pos.xy - u*note.w*(.37-.59*r*r))/dims;
+    float3 refraction = lines.sample(linearFilter,sampleUV,level(.84)).rgb;
+    float caustic = smoothstep(.21,.82,max(refraction.g,refraction.r));
+    float fresnel = smoothstep(.48,1.,r);
     float glint = max(0.,dot(dir,float2(-.48,-.877)));
-    float focus = pow(glint, 6.) + .48*pow(max(0.,dot(dir,float2(.68,.73))),10.);
-    // The curved glass catches two opposed reflections. Keep the centre
-    // optically quiet so the note remains legible across a passing caustic.
-    float3 body = mix(float3(.004,.04,.09), float3(.01,.18,.23),saturate(.48-.48*u.y));
-    float3 coloredBody = mix(float3(.26,.066,.008),float3(.15,.028,.31),step(1.5,gesture.x));
-    body = mix(body,coloredBody + accent*(.14*pt.z+.23*fresnel),held);
-    body += refraction*(.16 + fresnel*.34) + iridescence*(.04+.08*pt.z)*fresnel;
-    body += (.055+.16*focus+.065*gesture.x)*iridescence*smoothstep(.71,1.,r);
-    body *= 1.-.39*exp(-abs(d+.08)*21.);
-    float lip = exp(-abs(d)*note.w*.63);
-    body = mix(body, mix(iridescence,float3(.97,1.,.94),focus), lip);
-    body += float3(.79,.94,1.)*exp(-abs(d+.067)*17.)*focus*.59;
-    float shadow = exp(-max(0.,d)*9.)*(.54+.17*dir.y);
-    float halo = exp(-max(0.,d)*5.)*(.045+.045*pt.z+.06*tone.w+.09*shape.w);
-    float3 shine = iridescence*(halo+lip*.18) + accent*held*.36*exp(-max(0.,d)*3.6);
+    float focus = pow(glint, 7.) + .65*pow(max(0.,dot(dir,float2(.68,.73))),8.);
+    float3 opal = mix(float3(.59,.41,1.),float3(1.,.52,.39),hot);
+    float3 iridescence = mix(salt,opal,(.23+.15*shape.w)*(.5+.5*sin(angle*3.+time*.31)));
+    // A deep centre and a translucent meniscus. Reflections can flow into
+    // the footprint, but never through the letterforms in the centre.
+    float3 body = mix(float3(.003,.026,.068), float3(.013,.095,.135),saturate(.48-.48*u.y));
+    body += salt*(.04+.086*held+.03*pt.z);
+    body += min(refraction,1.)*(.05+fresnel*.54) + iridescence*fresnel*(.22+.10*pt.z);
+    float lip = exp(-abs(d)*note.w*.49);
+    float shineLevel = .12+.62*focus+.28*caustic+.18*held;
+    body += (float3(.86,.96,1.)*focus+.28*iridescence)*exp(-abs(d+.10)*12.)*.65;
+    body = mix(body, mix(iridescence,float3(1.),focus), saturate(lip*shineLevel));
+    float outside = max(0.,d);
+    float shadow = exp(-outside*6.)*(.24+.07*dir.y);
+    float halo = exp(-outside*4.4)*(.075+.11*pt.z+.07*tone.w+.04*shape.w+.15*held);
+    float3 shine = iridescence*(halo+lip*.39*shineLevel)+refraction*.085*shadow;
     // SF glyphs are stored at 44 px. The ink bounds stay at the true
     // fingertip centre while the surrounding water deforms independently.
     float typeScale = min(mix(12.,14.5,live)*p[1].w, note.w*.70/aspect)/44.;

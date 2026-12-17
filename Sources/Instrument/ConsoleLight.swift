@@ -12,13 +12,13 @@ enum Bank: Equatable {
     // an instrument at its selector, pan dial, mute lamp and mixer fader.
     private var glass: (Int, Int, Int) {
         switch self {
-        case .sound: return (0x80dbff, 0x2ba4f4, 0x123454)
-        case .pressure, .layer(1): return (0xffc479, 0xf08a31, 0x613316)
-        case .layer(2): return (0xd7b0ff, 0xa06aec, 0x402656)
-        case .effects, .mixer: return (0x77f9ce, 0x1cdab1, 0x14423c)
-        case .transport: return (0x88d5ff, 0x389ac9, 0x223e53)
-        case .layer(0): return (0x62edff, 0x0dceec, 0x0d3d55)
-        default: return (0x65f7eb, 0x15c9c2, 0x073745)
+        case .sound: return (0x85d8ff, 0x319aef, 0x14305a)
+        case .pressure, .layer(1): return (0xffb879, 0xf77946, 0x59281d)
+        case .layer(2): return (0xd5b6ff, 0x9d7ef9, 0x3e2962)
+        case .effects, .mixer: return (0x7ef7d7, 0x19c6aa, 0x124440)
+        case .transport: return (0x99ccff, 0x478adc, 0x203858)
+        case .layer(0): return (0x6aeaff, 0x0bc5ec, 0x0c395a)
+        default: return (0x6ff6ee, 0x15bec9, 0x063749)
         }
     }
     var light: Color { Color(hex: glass.0) }

@@ -31,15 +31,23 @@ struct Chassis: View {
     var body: some View {
         ZStack {
             LinearGradient(
-                colors: [0x202f3c, 0x111e29, 0x08141d, 0x131e28, 0x0b141c].map(Color.init(hex:)),
+                colors: [0x1d2c43, 0x101c2c, 0x07111d, 0x0f1d2c, 0x09111c].map(Color.init(hex:)),
                 startPoint: .topLeading, endPoint: .bottomTrailing)
             EllipticalGradient(
-                colors: [.black.opacity(0.5), .black.opacity(0.18), .clear],
-                center: UnitPoint(x: 0.54, y: 0.35), startRadiusFraction: 0.09, endRadiusFraction: 0.62)
+                colors: [.black.opacity(0.54), .black.opacity(0.14), .clear],
+                center: UnitPoint(x: 0.5, y: 0.46), startRadiusFraction: 0.09, endRadiusFraction: 0.68)
+            // A broad skylight passes behind the glass and falls away
+            // before the pad. Keep the grain continuous across the banks.
+            EllipticalGradient(
+                colors: [Color(hex: 0x4d8dbe).opacity(0.23), .clear],
+                center: UnitPoint(x: 0.46, y: 0.025), startRadiusFraction: 0, endRadiusFraction: 0.29)
+            EllipticalGradient(
+                colors: [Color(hex: 0xef8474).opacity(0.075), .clear],
+                center: UnitPoint(x: 0.91, y: 0.08), startRadiusFraction: 0, endRadiusFraction: 0.31)
             LinearGradient(
                 colors: [.clear, .black.opacity(0.16), .clear, .black.opacity(0.17), .clear],
                 startPoint: .leading, endPoint: .trailing)
-            Image(nsImage: GraphiteSurface.grain).resizable(resizingMode: .tile).opacity(0.052)
+            Image(nsImage: GraphiteSurface.grain).resizable(resizingMode: .tile).opacity(0.043)
         }.drawingGroup(opaque: true).allowsHitTesting(false)
     }
 }
@@ -50,7 +58,7 @@ struct Spill: View {
     var body: some View {
         ReactiveLight(source: .bank) { intensity in
             EllipticalGradient(
-                colors: [bank.gem.opacity(0.072 + intensity * 0.13), .clear],
+                colors: [bank.gem.opacity(0.052 + intensity * 0.11), .clear],
                 center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)
         }
     }
@@ -79,10 +87,10 @@ extension View {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(
                     LinearGradient(
-                        colors: [Color(hex: 0x02090f), .ink, .coast],
+                        colors: [Color(hex: 0x01060c), Color(hex: 0x050f19), Color(hex: 0x112638)],
                         startPoint: .top, endPoint: .bottom)
                 )
-                .shadow(color: .white.opacity(0.13), radius: 0.55, y: 0.85)
+                .shadow(color: Color(hex: 0xb5e5ff).opacity(0.28), radius: 0.65, y: 0.72)
                 .shadow(color: .black.opacity(0.54), radius: 3, y: -1.5)
         }
     }
@@ -104,21 +112,26 @@ struct Selector<Choices: View>: View {
             }.padding(.horizontal, 9).frame(minWidth: 50, minHeight: 26)
                 .foregroundStyle(.white)
                 .background {
-                    let key = RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    let key = RoundedRectangle(cornerRadius: 11, style: .continuous)
                     key.fill(
                         LinearGradient(
-                            colors: [Color(hex: 0x25343f), Color(hex: 0x0e181f), .ink],
+                            colors: [Color(hex: 0x294256), Color(hex: 0x101f2d), Color(hex: 0x07121c)],
                             startPoint: .top, endPoint: .bottom)
                     )
-                    .shadow(color: .white.opacity(0.19), radius: 0.4, y: -0.6)
-                    .shadow(color: .black.opacity(0.53), radius: 2, y: 2)
+                    .overlay {
+                        key.strokeBorder(
+                            LinearGradient(
+                                colors: [Color(hex: 0xc2e4ff).opacity(0.52), .clear, .clear],
+                                startPoint: .top, endPoint: .bottom), lineWidth: 0.82)
+                    }
+                    .shadow(color: .black.opacity(0.68), radius: 1.9, y: 2.4)
                     ReactiveLight(source: .bank) { amount in
                         key.fill(
                             LinearGradient(
-                                colors: [.clear, bank.gem.opacity(0.32)],
+                                colors: [.clear, bank.gem.opacity(0.38)],
                                 startPoint: .top, endPoint: .bottom)
                         )
-                        .opacity(glass ? 0.26 + 0.74 * amount : amount)
+                        .opacity(glass ? 0.32 + 0.68 * amount : 0.06 + 0.78 * amount)
                     }
                 }
         } choices: {

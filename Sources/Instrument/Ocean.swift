@@ -69,7 +69,8 @@ private struct Wake {
         level += (weight - level) * (1 - exp(-dt / 0.021))
         amplitude += (1 - amplitude) * (1 - exp(-dt / 0.047))
         area += ((hit.neural?.area ?? 0) - area) * k
-        depth += ((hit.neural?.deep ?? 0) - depth) * k
+        let pressureDepth = max(hit.neural?.deep ?? 0, hit.neural?.aftertouch ?? 0)
+        depth += (pressureDepth - depth) * k
         speed += ((c?.speed ?? 0) - speed) * k
         var target = SIMD4(c?.focus ?? 0, c?.width ?? 0, c?.grain ?? 0, c?.bloom ?? 0) * mix
         target.x = min(1, max(0, target.x + (c?.motionTone ?? 0) * mix * 0.36))
@@ -84,7 +85,7 @@ private struct Wake {
 
     mutating func release(dt: Float) {
         released = true
-        amplitude *= exp(-dt / 0.19)
+        amplitude *= exp(-dt / 0.085)
         motion *= exp(-dt / 0.09)
         bend *= exp(-dt / 0.05)
         speed *= exp(-dt / 0.11)
@@ -178,6 +179,68 @@ private func lagoonBed(_ device: MTLDevice) -> MTLTexture? {
     return tex
 }
 
+/// Each triangle carries a fixed patch of sunlight. Light accumulates where
+/// projected patches overlap, including back-facing folds of the ray mesh.
+struct CausticProjector {
+    private let state: MTLRenderPipelineState
+    private let samples: Int
+
+    init(device: MTLDevice, library: MTLLibrary, samples: Int = 1) throws {
+        self.samples = samples
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.rasterSampleCount = samples
+        descriptor.vertexFunction = library.makeFunction(name: "solarRay")
+        descriptor.fragmentFunction = library.makeFunction(name: "irradiance")
+        let color = descriptor.colorAttachments[0]!
+        color.pixelFormat = .rg16Float
+        color.isBlendingEnabled = true
+        color.sourceRGBBlendFactor = .one
+        color.destinationRGBBlendFactor = .one
+        state = try device.makeRenderPipelineState(descriptor: descriptor)
+    }
+
+    // A nearly folded ray sheet can be much thinner than a pixel. Sample
+    // its coverage on tile memory, resolving only the final light texture.
+    func coverage(for light: MTLTexture) -> MTLTexture? {
+        guard samples > 1 else { return nil }
+        let d = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rg16Float, width: light.width, height: light.height, mipmapped: false)
+        d.textureType = .type2DMultisample
+        d.sampleCount = samples
+        d.usage = .renderTarget
+        d.storageMode = .memoryless
+        return light.device.makeTexture(descriptor: d)
+    }
+
+    func encode(
+        _ buffer: MTLCommandBuffer, parameters: [SIMD4<Float>], surface: MTLTexture,
+        forcing: MTLTexture, into light: MTLTexture, coverage: MTLTexture? = nil, wind: Float = 1
+    ) -> Bool {
+        let pass = MTLRenderPassDescriptor()
+        guard samples == (coverage?.sampleCount ?? 1) else { return false }
+        pass.colorAttachments[0].texture = coverage ?? light
+        if coverage != nil { pass.colorAttachments[0].resolveTexture = light }
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0)
+        pass.colorAttachments[0].storeAction = coverage == nil ? .store : .multisampleResolve
+        guard let rays = buffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
+        rays.label = "Project water caustics"
+        rays.setRenderPipelineState(state)
+        rays.setVertexBytes(parameters, length: parameters.count * MemoryLayout<SIMD4<Float>>.stride, index: 0)
+        // Continue the incident wave field past the bezel to light the edges.
+        let border = 14
+        var optics = SIMD4(Float(border), wind, Float(light.width), Float(light.height))
+        rays.setVertexBytes(&optics, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+        rays.setVertexTexture(surface, index: 0)
+        rays.setVertexTexture(forcing, index: 1)
+        rays.drawPrimitives(
+            type: .triangleStrip, vertexStart: 0, vertexCount: 2 * (surface.width + 2 * border + 1),
+            instanceCount: surface.height + 2 * border)
+        rays.endEncoding()
+        return true
+    }
+}
+
 final class Water: NSObject, MTKViewDelegate {
     let studio: Studio
     private var queue: MTLCommandQueue?
@@ -221,7 +284,8 @@ final class Water: NSObject, MTKViewDelegate {
     private var propagate: MTLComputePipelineState?
     private var meniscus: MTLRenderPipelineState?
     private var labels: MTLTexture?
-    private var bed, forcing, surface, next: MTLTexture?
+    private var bed, forcing, surface, next, light, coverage: MTLTexture?
+    private var projector: CausticProjector?
     private var reset = true
     private let flight = DispatchSemaphore(value: 2)
     var clickPreviewTime: Double?
@@ -262,6 +326,8 @@ final class Water: NSObject, MTKViewDelegate {
             if let kernel = library.makeFunction(name: "propagate") {
                 propagate = try device.makeComputePipelineState(function: kernel)
             }
+            let tiled = device.supportsFamily(.apple1) && device.supportsTextureSampleCount(4)
+            projector = try CausticProjector(device: device, library: library, samples: tiled ? 4 : 1)
             meniscus = try pipeline("contact", "lens")
             refract = try pipeline("contour", "glint", hdr: true)
             composite = try pipeline("plane", "sea")
@@ -313,7 +379,7 @@ final class Water: NSObject, MTKViewDelegate {
 
     func draw(in view: MTKView) {
         guard let device = view.device, let field, let propagate, let bed, let refract, let meniscus, let labels,
-            let composite,
+            let composite, let projector,
             let buffer = queue?.makeCommandBuffer(), flight.wait(timeout: .now()) == .success
         else { return }
         var submitted = false
@@ -335,12 +401,19 @@ final class Water: NSObject, MTKViewDelegate {
                 pixelFormat: .rg16Float, width: columns, height: rows, mipmapped: false)
             grid.usage = [.shaderRead, .shaderWrite]
             grid.storageMode = .private
-            forcing = device.makeTexture(descriptor: grid)
             surface = device.makeTexture(descriptor: grid)
             next = device.makeTexture(descriptor: grid)
+            grid.pixelFormat = .rgba16Float
+            forcing = device.makeTexture(descriptor: grid)
+            let projection = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .rg16Float, width: 2 * columns, height: 2 * rows, mipmapped: false)
+            projection.storageMode = .private
+            projection.usage = [.renderTarget, .shaderRead]
+            light = device.makeTexture(descriptor: projection)
+            coverage = light.flatMap { projector.coverage(for: $0) }
             reset = true
         }
-        guard let image, let forcing, var current = surface, var scratch = next else { return }
+        guard let image, let forcing, let light, var current = surface, var scratch = next else { return }
         let now = CACurrentMediaTime() - start
         let dt = frameTime == nil ? Float(min(0.08, max(0.001, now - previousFrame))) : 1.0 / 60
         previousFrame = now
@@ -368,6 +441,9 @@ final class Water: NSObject, MTKViewDelegate {
             swap(&current, &scratch)
         }
         kernel.endEncoding()
+        guard projector.encode(
+            buffer, parameters: data, surface: current, forcing: forcing, into: light, coverage: coverage)
+        else { return }
 
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = image
@@ -378,6 +454,8 @@ final class Water: NSObject, MTKViewDelegate {
         waves.setFragmentBytes(data, length: bytes, index: 0)
         waves.setFragmentTexture(current, index: 0)
         waves.setFragmentTexture(bed, index: 1)
+        waves.setFragmentTexture(light, index: 2)
+        waves.setFragmentTexture(forcing, index: 3)
         waves.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         waves.endEncoding()
         let blit = buffer.makeBlitCommandEncoder()

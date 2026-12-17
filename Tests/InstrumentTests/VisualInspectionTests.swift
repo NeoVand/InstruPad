@@ -12,7 +12,8 @@ final class VisualInspectionTests: XCTestCase {
         let source = try String(contentsOf: root.appendingPathComponent("Assets/Ocean.metal"), encoding: .utf8)
         let lib = try device.makeLibrary(source: source, options: nil)
         XCTAssertTrue(
-            Set(["sea", "glint", "plane", "contour", "wakeField", "contact", "lens", "propagate"]).isSubset(
+            Set(["sea", "glint", "plane", "contour", "wakeField", "contact", "lens", "propagate",
+                 "solarRay", "irradiance"]).isSubset(
                 of: Set(lib.functionNames)))
         guard ProcessInfo.processInfo.environment["PAD_PREVIEW"] == "1" else { return }
         // Optional offscreen visual regression check. Use a separate silent

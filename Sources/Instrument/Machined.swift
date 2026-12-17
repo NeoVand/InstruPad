@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Render a single studio-lit cap shared by every dial. Its cylindrical
-/// sidewall projects down the faceplate. The pitch of the grip therefore
-/// compresses naturally towards the sides. No per-frame texture generation.
-private enum Graphite {
+/// All the dials share one studio-lit cap. The knurl, turned face and two
+/// grazing reflections are baked once. Signal light is added separately.
+private enum Titanium {
+    private static let radius = 0.36
     static let cap: NSImage = {
         let n = 448
         guard
@@ -20,16 +20,16 @@ private enum Graphite {
                 let pixel = pixels.advanced(by: 4 * (row * n + column))
                 let r = hypot(x, y)
                 let base = hypot(x, y - 0.061)
-                if r <= 0.35 || (abs(x) <= 0.35 && y >= 0 && base <= 0.35) {
+                if r <= radius || (abs(x) <= radius && y >= 0 && base <= radius) {
                     seed = seed &* 1_664_525 &+ 1_013_904_223
-                    let grain = (Double(seed >> 24) - 128) * 0.065
-                    let radiance = max(0, shade(x: x, y: y, r: r, base: base) + grain)
-                    pixel[0] = UInt8(min(255, radiance * 0.85))
-                    pixel[1] = UInt8(min(255, radiance))
-                    pixel[2] = UInt8(min(255, radiance * 1.066 + 3))
+                    let grain = (Double(seed >> 24) - 128) * 0.036
+                    let rgb = shade(x: x, y: y, r: r, base: base)
+                    pixel[0] = UInt8(min(255, max(0, rgb.x + grain)))
+                    pixel[1] = UInt8(min(255, max(0, rgb.y + grain)))
+                    pixel[2] = UInt8(min(255, max(0, rgb.z + grain)))
                     pixel[3] = 255
                 } else {
-                    let contact = 0.68 * exp(-max(0, base - 0.35) * 56)
+                    let contact = 0.78 * exp(-max(0, base - radius) * 56)
                     let distance = max(0, hypot(x - 0.034, y - 0.092) - 0.319)
                     let shade = 0.63 * exp(-distance * distance * 280)
                     pixel[0] = 0
@@ -44,30 +44,36 @@ private enum Graphite {
         return image
     }()
 
-    private static func shade(x: Double, y: Double, r: Double, base: Double) -> Double {
-        if r > 0.35 {
-            let angle = asin(max(-1, min(1, x / 0.35)))
-            let grip = pow(0.5 + 0.5 * cos(98 * angle), 2)
-            let band = 34 + 78 * pow(cos(angle + 0.84), 8)
-            let contact = 0.22 + 0.78 * unit((0.35 - base) * 55)
-            return (8 + grip * band) * contact
+    private static func shade(x: Double, y: Double, r: Double, base: Double) -> SIMD3<Double> {
+        let sky = SIMD3(0.68, 0.88, 1.0)
+        let copper = SIMD3(1.0, 0.54, 0.29)
+        if r > radius {
+            // The pitch of the knurl compresses at the sides of the shaft.
+            let angle = asin(max(-1, min(1, x / radius)))
+            let grip = pow(0.5 + 0.5 * cos(84 * angle), 2)
+            let key = 21 + 95 * pow(cos(angle + 0.86), 8)
+            let bounce = 14 + 95 * pow(cos(angle - 0.86), 12)
+            let contact = 0.22 + 0.78 * unit((radius - base) * 62)
+            return (sky * key + copper * bounce) * ((0.10 + grip * 0.84) * contact)
         }
-        let key = -(x * 0.29 + y * 0.957)
+        let key = -(x * 0.39 + y * 0.921)
         let incidence = key / max(0.0001, r)
-        if r >= 0.319 {
-            // Rolled shoulder with a grazing key light and a cooler kick.
-            let t = (r - 0.319) / 0.031
-            let edge = pow(max(0, incidence), 2)
-            let bounce = pow(max(0, -incidence), 3)
-            let specular = exp(-pow((t - 0.34) * 7, 2))
-            let lip = 26 + 68 * edge + 37 * bounce + 136 * specular * (0.38 + edge + 0.3 * bounce)
-            return lip * (1 - 0.77 * t * t)
+        let top = max(0, incidence)
+        let bottom = max(0, -incidence)
+        if r >= 0.322 {
+            // Two narrow reflections roll over the shoulder at different angles.
+            let t = (r - 0.322) / (radius - 0.322)
+            let highlight = exp(-pow((t - 0.32) * 8, 2))
+            let kick = exp(-pow((t - 0.63) * 9, 2))
+            let polish = 17 + 61 * top * top + (29 + 178 * pow(top, 4)) * highlight
+            let edge = 13 * bottom + 110 * kick * pow(bottom, 3)
+            return (sky * polish + copper * edge) * (1 - 0.78 * t * t)
         }
-        // Satin circular brushing with a broad, asymmetric softbox reflection.
-        let brush = 3.8 * sin(442 * r) + 2.2 * cos(924 * r)
-        let satin = 0.85 * pow(incidence, 6) + 0.15 * pow(incidence, 2)
-        let luster = 65 + 35 * r + 13 * incidence
-        return 29 + 8 * key + luster * satin + brush
+        let brush = 2.8 * sin(442 * r) + 1.4 * cos(924 * r)
+        let satin = (56 * pow(top, 6) + 27 * pow(bottom, 4)) * (0.45 + 1.85 * r)
+        let glaze = 64 * exp(-pow((r - 0.296) * 31, 2)) * pow(top, 9)
+        let face = SIMD3(11.0, 21.0, 32.0) + sky * (brush + satin + 9 * key + glaze)
+        return face * (1 - 0.68 * pow(r / 0.322, 18))
     }
 }
 
@@ -80,6 +86,7 @@ private struct DialFace: View {
     @Environment(\.bank) private var bank
 
     private var tint: Color {
+        if let expression { return expression.tint }
         switch (bank, label) {
         case (.pressure, "Air"): return Bank.layer(2).light
         case (.pressure, "Sense"), (.effects, "Echo"), (.effects, "Reverb"), (.effects, "Feedback"):
@@ -90,9 +97,9 @@ private struct DialFace: View {
 
     var body: some View {
         let light = tint
-        let amber = Color(hex: 0xff8b14)
+        let amber = Color(hex: 0xff883f)
         ZStack {
-            Image(nsImage: Graphite.cap).resizable().interpolation(.high)
+            Image(nsImage: Titanium.cap).resizable().interpolation(.high)
             Canvas { ctx, _ in
                 ctx.translateBy(x: size / 2, y: size / 2)
                 drawScale(&ctx, light: light)
@@ -101,21 +108,25 @@ private struct DialFace: View {
                 ExpressionFace(dial: expression, setting: level, reading: active)
             } else {
                 ReactiveLight(source: .dial(label)) { strength in
+                    // A crescent emerges first. Stronger signals fill the
+                    // lower face without washing out the brushed surface.
                     Circle().fill(
                         RadialGradient(
-                            colors: [.white, light, light.opacity(0.28), .clear],
-                            center: UnitPoint(x: 0.48, y: 1), startRadius: 0,
-                            endRadius: size * (0.20 + 0.28 * strength))
+                            colors: [.white, light, light.opacity(0.31), .clear],
+                            center: UnitPoint(x: 0.57, y: 1.06), startRadius: 0,
+                            endRadius: size * (0.20 + 0.27 * strength))
                     )
-                    .frame(width: size * 0.70, height: size * 0.70)
-                    .opacity(strength * 0.55)
+                    .frame(width: size * 0.65, height: size * 0.65)
+                    .opacity((active ? 0.28 : 0.13) + strength * 0.51)
                 }
             }
             Capsule()
-                .fill(active ? Color.white : Color(hex: 0xffefc4))
-                .frame(width: max(1.55, size * 0.022), height: size * (expression == nil ? 0.18 : 0.118))
-                .shadow(color: amber, radius: max(0.77, size * 0.012))
-                .shadow(color: amber.opacity(active ? 1 : 0.86), radius: size * 0.04)
+                .fill(LinearGradient(
+                    colors: [active ? .white : Color(hex: 0xfff5da), Color(hex: 0xffbe7e)],
+                    startPoint: .top, endPoint: .bottom))
+                .frame(width: max(1.6, size * 0.024), height: size * (expression == nil ? 0.18 : 0.125))
+                .shadow(color: amber, radius: max(0.77, size * 0.011))
+                .shadow(color: amber.opacity(active ? 0.98 : 0.68), radius: size * 0.043)
                 .offset(y: -size * (expression == nil ? 0.245 : 0.278))
                 .rotationEffect(.degrees(225 + level * 270))
         }
@@ -123,8 +134,8 @@ private struct DialFace: View {
     }
 
     private func drawScale(_ ctx: inout GraphicsContext, light: Color) {
-        let width = max(2.2, size * 0.037)
-        let radius = size * 0.407
+        let width = max(1.9, size * 0.031)
+        let radius = size * 0.416
         let range = 135.0...405.0
         let end = range.lowerBound + 270 * level
         func arc(_ from: Double, _ to: Double) -> Path {
@@ -136,9 +147,9 @@ private struct DialFace: View {
         }
         let track = arc(range.lowerBound, range.upperBound)
         let pitch = radius * 1.5 * CGFloat.pi / (size > 80 ? 60 : 36)
-        var teeth = StrokeStyle(lineWidth: width, dash: [pitch * 0.72, pitch * 0.28])
+        var teeth = StrokeStyle(lineWidth: width, dash: [pitch * 0.53, pitch * 0.47])
         ctx.stroke(track, with: .color(.black.opacity(0.53)), lineWidth: width + 1.4)
-        ctx.stroke(track, with: .color(.white.opacity(0.32)), style: teeth)
+        ctx.stroke(track, with: .color(Color(hex: 0xabc0cf).opacity(0.34)), style: teeth)
         let start = label == "Pan" ? 270.0 : range.lowerBound
         guard start != end else { return }
         // Pan lights outward from neutral. Keep the illuminated segments
@@ -146,10 +157,11 @@ private struct DialFace: View {
         teeth.dashPhase = radius * (min(start, end) - range.lowerBound) * .pi / 180
         let lit = arc(min(start, end), max(start, end))
         var glow = ctx
-        glow.addFilter(.shadow(color: light.opacity(active ? 0.95 : 0.74), radius: width * 1.4))
-        glow.stroke(lit, with: .color(light), style: teeth)
-        teeth.lineWidth *= 0.5
-        ctx.stroke(lit, with: .color(.white.opacity(active ? 0.96 : 0.62)), style: teeth)
+        glow.addFilter(.shadow(color: light.opacity(active ? 0.90 : 0.68), radius: width * 1.6))
+        glow.stroke(lit, with: .color(light.opacity(0.84)), lineWidth: width * 0.57)
+        ctx.stroke(lit, with: .color(light), style: teeth)
+        teeth.lineWidth *= 0.50
+        ctx.stroke(lit, with: .color(.white.opacity(active ? 0.98 : 0.72)), style: teeth)
     }
 }
 
@@ -321,14 +333,14 @@ struct VerticalFader: View {
     private var cap: some View {
         let body = RoundedRectangle(cornerRadius: 5, style: .continuous)
         let stops: [Gradient.Stop] = [
-            .init(color: Color(hex: 0x9aa4af), location: 0),
-            .init(color: Color(hex: 0x4f5762), location: 0.065),
-            .init(color: Color(hex: 0x161c23), location: 0.39),
-            .init(color: Color(hex: 0x0d1017), location: 0.49),
-            .init(color: Color(hex: 0x222932), location: 0.56),
-            .init(color: Color(hex: 0x2b313d), location: 0.83),
-            .init(color: Color(hex: 0x484e58), location: 0.88),
-            .init(color: Color(hex: 0x151b23), location: 0.93),
+            .init(color: Color(hex: 0xb8cbe0), location: 0),
+            .init(color: Color(hex: 0x475972), location: 0.065),
+            .init(color: Color(hex: 0x0e1a2c), location: 0.39),
+            .init(color: Color(hex: 0x070e17), location: 0.49),
+            .init(color: Color(hex: 0x122134), location: 0.56),
+            .init(color: Color(hex: 0x203149), location: 0.83),
+            .init(color: Color(hex: 0x435974), location: 0.88),
+            .init(color: Color(hex: 0x131e2a), location: 0.93),
             .init(color: Color(hex: 0x060809), location: 1),
         ]
         return body.fill(LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom))
@@ -458,22 +470,32 @@ struct HardwareKey: ButtonStyle {
         func body(content: Content) -> some View {
             let highlight = enabled && (hover || pressed)
             let primary = bank == .chrome
-            let tint: Color = primary ? .moss : .sunlight
-            let key = RoundedRectangle(cornerRadius: primary ? 18 : 12, style: .continuous)
+            let tint: Color = primary ? .moss : Color(hex: 0xffb676)
+            let key = RoundedRectangle(cornerRadius: primary ? 22 : 12, style: .continuous)
             let border = LinearGradient(
-                colors: [lit ? tint : .white.opacity(0.46), .clear, lit ? tint : bank.light.opacity(0.37)],
+                colors: [
+                    lit ? tint : Color(hex: 0xd6ecff).opacity(0.62), .clear,
+                    lit ? tint : bank.light.opacity(0.26),
+                ],
                 startPoint: .top, endPoint: .bottom)
             let finish: [Color] =
                 primary
-                ? [Color(hex: 0x224954), Color(hex: 0x0b2029), Color(hex: 0x0d5d58)]
-                : [Color(hex: 0x35434c), Color(hex: 0x141e26), Color(hex: 0x0a131a)]
+                ? [Color(hex: 0x245766), Color(hex: 0x0a1c2d), Color(hex: 0x064441)]
+                : [Color(hex: 0x30445b), Color(hex: 0x101c2a), Color(hex: 0x08131f)]
             return
                 content
                 .foregroundStyle(lit && !primary ? tint : .white.opacity(0.94))
                 .shadow(color: lit ? tint.opacity(0.64) : .clear, radius: 3.5)
                 .background {
                     key.fill(LinearGradient(colors: finish, startPoint: .top, endPoint: .bottom))
-                        .overlay(key.fill(tint.opacity(highlight ? 0.13 : lit ? 0.055 : 0)))
+                        .overlay {
+                            if lit || highlight {
+                                key.fill(EllipticalGradient(
+                                    colors: [tint.opacity(highlight ? 0.55 : 0.36), .clear],
+                                    center: UnitPoint(x: 0.56, y: 1.07),
+                                    startRadiusFraction: 0, endRadiusFraction: 0.73))
+                            }
+                        }
                         .overlay(key.strokeBorder(border, lineWidth: lit ? 1.2 : 0.84))
                         .shadow(color: .black.opacity(0.8), radius: 1.5, y: pressed ? 0 : 1.7)
                         .shadow(
@@ -481,7 +503,7 @@ struct HardwareKey: ButtonStyle {
                             radius: pressed ? 0.8 : lit ? 7 : 3.5, y: pressed ? 0 : 2.5
                         )
                         .overlay {
-                            if lit && enabled && !primary { KeyLight(color: tint) }
+                            if lit && enabled { KeyLight(color: tint) }
                         }
                 }
                 .contentShape(Rectangle())
