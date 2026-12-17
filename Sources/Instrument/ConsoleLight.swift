@@ -98,6 +98,7 @@ enum LightSource {
 /// with current gestures and the recorded expression in loop playback.
 private struct GestureLight {
     let previousTone, previousWave: Int?
+    var expression = ExpressionDisplay()
     var toneID, waveID: Int?
     var raw = 0.0, level = 0.0, bloom = 0.0, body = 0.0, air = 0.0, pull = 0.0
     var speed = 0.0, lfo = 0.0, tremolo = 0.0, finger = 0.0, blend = 0.0
@@ -117,6 +118,7 @@ private struct GestureLight {
         raw = max(raw, hit.touch?.input ?? hit.pressure)
         level = max(level, hit.touch?.level ?? hit.pressure)
         guard let tone = hit.neural else { return }
+        expression.include(tone, level: hit.touch?.level ?? hit.pressure)
         // Hold the same display source when two fingers are nearly tied.
         // Their actual note modulation always remains independent.
         let weight = hit.pressure + (hit.id == previousTone ? 0.045 : 0)
@@ -178,6 +180,8 @@ private struct GestureLight {
     }
     private(set) var contacts = [Reading]()
     private(set) var motion = MotionDisplay()
+    private(set) var expression = ExpressionDisplay()
+    @ObservationIgnored private var expressionFilter = ExpressionDisplayFilter()
     @ObservationIgnored private var motionFilter = MotionDisplayFilter()
     @ObservationIgnored private var toneID: Int?
     @ObservationIgnored private var waveID: Int?
@@ -242,6 +246,8 @@ private struct GestureLight {
         waveID = touch.waveID
         let display = motionFilter.sample(touch.loudest?.partials, wave: touch.strongest, elapsed: elapsed * 0.032)
         if motion != display { motion = display }
+        let dials = expressionFilter.sample(touch.expression, elapsed: elapsed * 0.032)
+        if expression != dials { expression = dials }
         send(.attack, currentIDs.isSubset(of: lastHitIDs) ? 0 : 1, decay: 0.85)
         send(.release, lastHitIDs.isSubset(of: currentIDs) ? (currentIDs.isEmpty ? voices : 0) : 1, decay: 0.88)
         swap(&currentIDs, &lastHitIDs)

@@ -114,6 +114,9 @@ struct NeuralTone: Codable, Equatable {
     var click: ClickLayers? = nil
     // Stored with each frame. Older takes keep their original voicing.
     var aftertouch: Float? = nil
+    // Preserve the original hand for the display. Two overlapping solo
+    // overdubs must never look like fingers that influenced each other.
+    var handLink: Float? = nil
     var partials: SIMD8<Float> {
         var result = SIMD8<Float>.zero
         withUnsafeMutableBytes(of: &result) { buf in
@@ -237,6 +240,12 @@ struct GestureModel {
         lastTime = now
         let (air, bow, glass) = s.profile.conditioning
         let link = s.coupling
+        // Summarize the linked hand features before individual notes are
+        // separated for recording. Never feed the display back into the model.
+        let reach = min(1, hypot(span, (high - low) * 0.63))
+        let linkActivity =
+            contacts.count > 1 && link > 0 && s.enabled && s.depth > 0
+            ? Float(unit(link) * (0.26 + 0.74 * reach)) : nil
         var next = [Int: Motion]()
         var result = [Int: NeuralTone]()
         for f in contacts {
@@ -305,7 +314,8 @@ struct GestureModel {
             }
             result[f.id] = NeuralTone(
                 values: v, speed: Float(speed), area: Float(f.area), deep: Float(f.deepPress),
-                articulation: expression, footprint: contact.footprint, areaBlend: blend)
+                articulation: expression, footprint: contact.footprint, areaBlend: blend,
+                handLink: linkActivity)
             next[f.id] = Motion(
                 tracker: tracker, contact: contact, x: f.x, y: f.y, z: z, born: p.born, time: now, vx: dx, vy: dy,
                 speed: speed,

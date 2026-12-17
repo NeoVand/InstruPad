@@ -122,6 +122,17 @@ In the [11-second audio example](Audio/tremolo.m4a), listen for the stationary p
 
 ## Play the neural instrument
 
+The [four dial faces](../Design/Expression.md) follow the strongest gesture for each control, so different fingers can light different knobs. Hover to read the exact setting. The amber pointer and segmented rim always show the value you set.
+
+| Dial | Try this |
+| --- | --- |
+| Depth | Lean into a note. The blue water rises with the calibrated level, scaled by neural depth. |
+| Motion | Move sideways or vertically. The turquoise strands bend and flow with speed, then settle when you stop. |
+| Hand Link | Add a finger, then open and close the span between your fingers. The gold lights separate as the span increases. |
+| Area Blend | Roll a fingertip flatter. The violet imprint follows the amount of the second profile in the sound. |
+
+Live notes and recorded gestures can both light the dials. Separate overdubs keep separate hand gestures. Earlier takes lack hand link data, so their link indicator stays at rest. With macOS Reduce Motion enabled, light intensity carries the feedback and the shapes stay still.
+
 Press **U** to load **Undertow**, then **Return** to play full screen. Hold a note in the middle, gradually roll a fingertip flat, then gently rock back and forth within the same lane. Add two more fingers. Keep one still and fan the others out. Hold **1** on the Mac keyboard for a softer chord underneath. To hear the four-bar study, press **P** with Undertow selected and an empty loop. The [Undertow study](Audio/undertow.m4a) and the [version with the network bypassed](Audio/bypass.m4a) use the same simulated gestures.
 
 The **Neural Expression** panel changes how the hand shapes the sound. **Depth** blends in the predicted spectrum. **Motion** sets sensitivity to travel and direction changes. **Hand Link** controls how strongly the whole hand influences each finger. At zero, the voices respond independently. A broad reported contact can soften the upper harmonics and add body. The motion wheel shows the predicted harmonics in eight groups of rays. The pressure graph tracks each finger, and the click lights indicate the deepest active stage.

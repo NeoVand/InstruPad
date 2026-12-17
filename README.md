@@ -33,6 +33,14 @@ Listen for the top note, then the middle, then the bass. In the first three seco
 | Rock one finger | Each note tracks its own rhythm. **E** cycles through Flow, Tone, Pan and Pulse. |
 | Spread or flatten your fingertips | Contact area blends a second tone profile. Set **Hand Link** to zero for independent voices, or turn it up to let the shape of the chord influence the sound. |
 
+### Read the four neural dials
+
+The amber pointers show your settings. The glass inside each knob shows what your fingers are doing. Hold a note, rock it, add a second finger and slowly flatten the first.
+
+![The four Neural Expression dials responding in turn to simulated gestures](Docs/Images/expression.gif)
+
+Blue water rises with touch level and neural depth. The turquoise stream follows speed. Gold lights spread apart when two fingers interact, and the violet imprint grows as the second tone profile blends in. [See how the dials work](Design/Expression.md).
+
 ### Arrange a performance
 
 - **Three layers, 17 instruments.** Combine 13 synth voices with sampled tenor sax, solo violin, cello section or flute. Route layers to melody or chords, then shape the mix with echo, tempo-synced delay, reverb, drive and compression.

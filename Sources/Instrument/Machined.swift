@@ -76,6 +76,7 @@ private struct DialFace: View {
     let size: CGFloat
     let active: Bool
     let label: String
+    let expression: ExpressionDial?
     @Environment(\.bank) private var bank
 
     private var tint: Color {
@@ -96,24 +97,26 @@ private struct DialFace: View {
                 ctx.translateBy(x: size / 2, y: size / 2)
                 drawScale(&ctx, light: light)
             }
-            // A signal lights the leading edge from underneath. Its reflection
-            // reaches further up the cap as the signal gets stronger.
-            ReactiveLight(source: .dial(label)) { strength in
-                Circle().fill(
-                    RadialGradient(
-                        colors: [.white, light, light.opacity(0.28), .clear],
-                        center: UnitPoint(x: 0.48, y: 1), startRadius: 0,
-                        endRadius: size * (0.20 + 0.28 * strength))
-                )
-                .frame(width: size * 0.70, height: size * 0.70)
-                .opacity(strength * 0.55)
+            if let expression {
+                ExpressionFace(dial: expression, setting: level, reading: active)
+            } else {
+                ReactiveLight(source: .dial(label)) { strength in
+                    Circle().fill(
+                        RadialGradient(
+                            colors: [.white, light, light.opacity(0.28), .clear],
+                            center: UnitPoint(x: 0.48, y: 1), startRadius: 0,
+                            endRadius: size * (0.20 + 0.28 * strength))
+                    )
+                    .frame(width: size * 0.70, height: size * 0.70)
+                    .opacity(strength * 0.55)
+                }
             }
             Capsule()
                 .fill(active ? Color.white : Color(hex: 0xffefc4))
-                .frame(width: max(1.55, size * 0.022), height: size * 0.18)
+                .frame(width: max(1.55, size * 0.022), height: size * (expression == nil ? 0.18 : 0.118))
                 .shadow(color: amber, radius: max(0.77, size * 0.012))
                 .shadow(color: amber.opacity(active ? 1 : 0.86), radius: size * 0.04)
-                .offset(y: -size * 0.245)
+                .offset(y: -size * (expression == nil ? 0.245 : 0.278))
                 .rotationEffect(.degrees(225 + level * 270))
         }
         .frame(width: size, height: size)
@@ -156,7 +159,8 @@ struct MetalKnob: View {
     @Binding private var value: Double
     private let reset: Double
     private let size: CGFloat
-    private let glass, lightLegend: Bool
+    private let glass: Bool
+    private let expression: ExpressionDial?
     private let format: (Double) -> String
     @State private var hover = false
     @GestureState private var dragging = false
@@ -168,7 +172,7 @@ struct MetalKnob: View {
 
     init(
         _ label: String, _ value: Binding<Double>, _ reset: Double, _ size: CGFloat,
-        glass: Bool = false, lightLegend: Bool = false,
+        glass: Bool = false, expression: ExpressionDial? = nil,
         format: @escaping (Double) -> String = { String(format: "%.0f%%", $0 * 100) }
     ) {
         self.label = label
@@ -176,7 +180,7 @@ struct MetalKnob: View {
         self.reset = reset
         self.size = size
         self.glass = glass
-        self.lightLegend = lightLegend
+        self.expression = expression
         self.format = format
     }
 
@@ -205,9 +209,9 @@ struct MetalKnob: View {
     var body: some View {
         let reading = format(value)
         let showValue = hover || dragging
-        let foreground = showValue ? bank.light : Color.white.opacity(lightLegend ? 0.97 : 0.84)
+        let foreground = showValue ? bank.light : Color.white.opacity(expression == nil ? 0.84 : 0.97)
         VStack(spacing: 2) {
-            DialFace(level: unit(value), size: size, active: showValue, label: label)
+            DialFace(level: unit(value), size: size, active: showValue, label: label, expression: expression)
                 .overlay {
                     if showValue && size >= 70 {
                         Text(reading).monospacedDigit().font(.system(size: 12, weight: .bold))
@@ -239,7 +243,10 @@ struct MetalKnob: View {
                 value: value, reading: reading, hovered: hover, dragging: dragging)
         )
         .accessibilityElement(children: .ignore).accessibilityLabel(fullName).accessibilityValue(reading)
-        .accessibilityHint("Drag up or right to increase. Hold Shift for fine control. Double-click to reset.")
+        .accessibilityHint(
+            (expression?.hint ?? "")
+                + "Drag up or right to increase. Hold Shift for fine control. Double-click to reset."
+        )
         .accessibilityAdjustableAction { value = unit(value + ($0 == .increment ? 0.05 : -0.05)) }
         .accessibilityAction(named: "Reset") { value = unit(reset) }
     }
