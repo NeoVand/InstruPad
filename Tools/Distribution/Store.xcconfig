@@ -1,0 +1,25 @@
+// Mac App Store only. Keep the SwiftPM direct build independent.
+SDKROOT = macosx
+SUPPORTED_PLATFORMS = macosx
+MACOSX_DEPLOYMENT_TARGET = 14.0
+PRODUCT_NAME = InstruPad
+PRODUCT_BUNDLE_IDENTIFIER = io.github.neovand.instrupad
+MARKETING_VERSION = 2.8
+CURRENT_PROJECT_VERSION = 21
+GENERATE_INFOPLIST_FILE = YES
+INFOPLIST_FILE = Tools/Distribution/StoreInfo.plist
+INFOPLIST_KEY_CFBundleDisplayName = InstruPad
+INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.music
+INFOPLIST_KEY_NSPrincipalClass = NSApplication
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_ENTITLEMENTS = Tools/Distribution/InstruPad.entitlements
+ENABLE_APP_SANDBOX = YES
+ENABLE_HARDENED_RUNTIME = YES
+ENABLE_USER_SELECTED_FILES = readwrite
+SWIFT_VERSION = 5.0
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) APP_STORE
+SWIFT_INCLUDE_PATHS = $(inherited) "$(SRCROOT)/Tools/Distribution/Modules"
+CLANG_CXX_LANGUAGE_STANDARD = c++17
+CLANG_ENABLE_MODULES = YES
+HEADER_SEARCH_PATHS = $(inherited) "$(SRCROOT)/Sources/Gesture/include" "$(SRCROOT)/Sources/Resonator/include"
+DEAD_CODE_STRIPPING = YES

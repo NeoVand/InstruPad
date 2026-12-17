@@ -23,6 +23,9 @@ final class VisualInspectionTests: XCTestCase {
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_MPE"] == "1" { s.mpe = true }
         s.padGeometry = .read(screen: NSScreen.main)
         s.undertow()
+        #if APP_STORE
+        s.pressureCurve = .balanced
+        #endif
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_WIDE"] == "1" {
             s.keymap.root = 1
             s.keymap.scale = .harmonic
@@ -48,12 +51,27 @@ final class VisualInspectionTests: XCTestCase {
             for (i, scene) in Scene.library.prefix(6).enumerated() { s.discovery.rate(scene, liked: i % 2 == 0) }
             s.scene = s.discovery.next(bank: TimbreBank.build(useMetal: false))
         }
+        #if APP_STORE
+        // Touch the melody before the accompanying notes. AppKit supplies
+        // one shared pressure stream, with no measured contact ellipses.
+        let onset = ProcessInfo.processInfo.systemUptime
+        var appKit = PadExpression(enhanced: false)
+        contacts = zip([2, 1, 3], contacts).map { id, position in
+            PadFinger(id: id, x: position.x, y: position.y, pressure: 0.30, timestamp: onset)
+        }
+        _ = appKit.update(contacts)
+        if ProcessInfo.processInfo.environment["PAD_PREVIEW_CLICK"] == nil {
+            contacts = try XCTUnwrap(appKit.pressure(stage: 1, value: 0.65, time: onset + 0.05))
+                .sorted { $0.x < $1.x }
+        }
+        #else
         for i in contacts.indices {
             let shape = ContactFootprint(
                 major: [10, 17, 21][i], minor: [7, 8, 13][i], angle: [1.15, 1.93, 0.76][i])
             contacts[i].footprint = shape
             contacts[i].area = unit(shape.major * shape.minor / 195)
         }
+        #endif
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_IDLE"] == "1" { contacts.removeAll() }
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_CHORD"] == "1" {
             for (i, midi) in s.keymap.chord(0, after: []).enumerated() {
@@ -71,16 +89,20 @@ final class VisualInspectionTests: XCTestCase {
             if ProcessInfo.processInfo.environment["PAD_PREVIEW_LOCK"] == "1" {
                 s.fullscreen = true
                 s.capturing = true
+                #if !APP_STORE
                 s.rawActive = true
                 s.gestureStatus = size.width == 990 ? .needsAccess : .active
+                #endif
             }
             if ProcessInfo.processInfo.environment["PAD_PREVIEW_CURVE"] == "1" {
                 s.showingPressure = true
                 s.editingAftertouch = ProcessInfo.processInfo.environment["PAD_PREVIEW_AFTERTOUCH"] == "1"
                 s.capturing = size.width > 990
                 s.fullscreen = s.capturing
+                #if !APP_STORE
                 s.gestureStatus = s.capturing ? .active : .idle
                 s.rawActive = s.capturing
+                #endif
             }
             let rect = CGRect(origin: .zero, size: size)
             let win = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
@@ -160,9 +182,14 @@ final class VisualInspectionTests: XCTestCase {
             if let value = ProcessInfo.processInfo.environment["PAD_PREVIEW_CLICK"], let stage = Int(value) {
                 s.touches([])
                 s.touches(contacts)
+                #if APP_STORE
+                var pressed = appKit
+                let fingers = try XCTUnwrap(pressed.pressure(stage: stage, value: 0.85, time: onset + 0.05))
+                #else
                 var fingers = contacts
                 fingers[1].pressureStage = stage
                 fingers[1].pressure = 0.95
+                #endif
                 s.touches(fingers)
                 XCTAssertEqual(s.clicks.stage, stage)
                 water.clickPreviewTime = try XCTUnwrap(s.clicks.impulses.last?.start) + 0.24

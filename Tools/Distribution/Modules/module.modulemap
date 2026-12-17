@@ -1,0 +1,11 @@
+// Match SwiftPM's C modules when Xcode compiles the native app target.
+module Gesture {
+    header "../../../Sources/Gesture/include/Gesture.h"
+    export *
+}
+
+module Resonator {
+    header "../../../Sources/Resonator/include/Resonator.h"
+    header "../../../Sources/Resonator/include/Timing.h"
+    export *
+}

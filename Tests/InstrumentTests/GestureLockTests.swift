@@ -1,3 +1,4 @@
+#if !APP_STORE
 import AppKit
 import XCTest
 
@@ -105,3 +106,4 @@ final class GestureLockTests: XCTestCase {
         }
     }
 }
+#endif

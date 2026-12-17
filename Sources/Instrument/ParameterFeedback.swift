@@ -186,7 +186,9 @@ struct ParameterDisplay: View {
         case "Neural depth": return "How much your gestures reshape the tone"
         case "Motion": return "Response to fingertip speed"
         case "Hand link": return "Let held notes ring with shared harmonics"
+        #if !APP_STORE
         case "Area blend": return "Mixes in the second profile as contact widens"
+        #endif
         case "Light": return "Pressure where a quiet note begins to swell"
         case "Sense": return "Response to lighter touches"
         case "Full": return "Pressure needed for full volume"

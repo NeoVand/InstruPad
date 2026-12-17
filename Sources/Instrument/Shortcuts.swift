@@ -44,6 +44,13 @@ struct KeyMark: View {
 struct ShortcutMap: View {
     let s: Studio
     private var scale: Keymap { s.keymap }
+    #if APP_STORE
+    private static let repeatKey: [(String, String)] = []
+    private static let restartKey: [(String, String)] = []
+    #else
+    private static let repeatKey = [("Y", "Pressure repeat")]
+    private static let restartKey = [("⌘R", "Restart")]
+    #endif
 
     var body: some View {
         VStack(spacing: 9) {
@@ -93,8 +100,8 @@ struct ShortcutMap: View {
                     [
                         ("Space", "Sustain"), ("B", "Hold pitch"), ("Shift", "Bend / accent"),
                         ("C", "Pressure curve"), ("Q W", "Set light / full"), ("[ ]", "Sensitivity − / +"),
-                        ("0", "Reset in curve"), ("Y", "Pressure repeat"), ("⇧ drag", "Fine control"),
-                    ])
+                        ("0", "Reset in curve"),
+                    ] + Self.repeatKey + [("⇧ drag", "Fine control")])
                 column(
                     "Loop & Discover",
                     [
@@ -108,8 +115,7 @@ struct ShortcutMap: View {
                     [
                         ("Return", "Perform / controls"), ("/", "Keyboard map"), ("?  ⌘/", "Playing guide"),
                         ("⌃⌘F", "Full screen"), ("⌘H", "Hide"), ("⌘W", "Close"),
-                        ("⌘R", "Restart"), ("⌘Q", "Quit"), ("Esc", "Silence all"),
-                    ])
+                    ] + Self.restartKey + [("⌘Q", "Quit"), ("Esc", "Silence all")])
             }.padding(.top, 5)
         }.padding(.horizontal, 13).padding(.vertical, 6)
             .background(Spill()).consoleBank(.neural)

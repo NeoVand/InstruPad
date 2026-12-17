@@ -76,7 +76,9 @@ enum LightSource {
             case "Pull": return .pull
             case "Motion": return .speed
             case "Hand link": return .hand
+            #if !APP_STORE
             case "Area blend": return .blend
+            #endif
             case "Depth" where bank == .motion, "Fade": return .lfo
             case "Finger vib": return .finger
             case "Tremolo": return .tremolo

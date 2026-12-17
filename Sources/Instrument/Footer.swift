@@ -141,6 +141,9 @@ struct Footer: View {
                     } else if s.pitchHeld {
                         Label("Pitch held", systemImage: "lock.fill")
                     } else if s.capturing {
+                        #if APP_STORE
+                        Text("Perform  ·  ↵  Controls")
+                        #else
                         if s.gestureStatus == .active {
                             Text((s.rawActive ? "Touch  ·  " : "AppKit  ·  ") + "↵  Controls")
                         } else {
@@ -149,6 +152,7 @@ struct Footer: View {
                                 Text("Swipes on  ·  ↵")
                             }
                         }
+                        #endif
                     } else if s.exporting {
                         Text("Exporting…")
                     } else if loop.count > 0 {

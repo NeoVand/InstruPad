@@ -1,5 +1,7 @@
 import AppKit
+#if !APP_STORE
 import IOKit
+#endif
 
 /// Geometry of the active sensor area, in physical millimetres and logical
 /// screen points. Read when the window changes displays or display mode.
@@ -22,6 +24,10 @@ struct PadGeometry: Equatable {
             sensorMM: builtinSensorMM, isBuiltin: CGDisplayIsBuiltin(id) != 0)
     }
 
+    #if APP_STORE
+    // Use the calibrated or default dimensions without querying the IORegistry.
+    private static let builtinSensorMM: CGSize? = nil
+    #else
     /// Only inspect dimensions. This never opens a touch stream and does
     /// not depend on the optional raw-contact framework being enabled.
     private static let builtinSensorMM: CGSize? = {
@@ -46,6 +52,7 @@ struct PadGeometry: Equatable {
             if validSensor(mm) { return mm }
         }
     }()
+    #endif
 
     private static func validSensor(_ mm: CGSize) -> Bool {
         (55...240).contains(mm.width) && (35...160).contains(mm.height)

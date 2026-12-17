@@ -47,20 +47,30 @@ struct PadFinger: Equatable, Sendable {
 }
 
 /// Install above the content, covering the window. Only the key, full-screen
-/// performance window can take the pointer. Keyboard handling stays with the app.
+/// performance window can play contacts. Keyboard handling stays with the app.
 final class TrackpadView: NSView {
     var onFrame: (([PadFinger]) -> Void)?
     /// Set before capture. Called serially on the producing thread. Enqueue
     /// the frame and return without touching AppKit or reentering this view.
     @MainActor var onSensorFrame: SensorRelay.Sink?
-    var onRawInputChanged: (Bool) -> Void = { _ in }
-    let gestureLock = GestureLock()
     var isPlaying = false {
         didSet { if isPlaying != oldValue { updateCapture() } }
     }
+
+    #if APP_STORE
+    // Hit-test only our own window. The pointer and desktop gestures stay
+    // under system control, and AppKit is the only source of contacts.
+    private var isCapturing = false
+    #else
+    private var cursor: CapturedCursor?
+    private var isCapturing: Bool { cursor != nil }
+    private var raw: RawTrackpad?
+    private var fallback: DispatchWorkItem?
+    var onRawInputChanged: (Bool) -> Void = { _ in }
+    let gestureLock = GestureLock()
     var useRawInput = true {
         didSet {
-            if oldValue != useRawInput, cursor != nil {
+            if oldValue != useRawInput, isCapturing {
                 clear()
                 selectSource()
             }
@@ -69,13 +79,11 @@ final class TrackpadView: NSView {
     private(set) var usingRawInput = false {
         didSet { if usingRawInput != oldValue { onRawInputChanged(usingRawInput) } }
     }
+    #endif
 
-    private var cursor: CapturedCursor?
-    private var raw: RawTrackpad?
     private var leavingFullScreen = false
     private var screenAsleep = false
     private var sessionSuspended = false
-    private var fallback: DispatchWorkItem?
     private var identities: [Int: NSObjectProtocol] = [:]
     private var nextID = 0
     private var positions: [PadFinger] = []
@@ -90,7 +98,9 @@ final class TrackpadView: NSView {
         workspace.removeObserver(self)
         releaseCapture()
         guard let window else { return }
+        #if !APP_STORE
         gestureLock.canFilter = { [weak self] in self?.captureEligible == true }
+        #endif
         allowedTouchTypes = [.indirect]
         wantsRestingTouches = true
         pressureConfiguration = NSPressureConfiguration(pressureBehavior: .primaryDeepDrag)
@@ -145,13 +155,18 @@ final class TrackpadView: NSView {
     }
 
     private func updateCapture() {
-        guard captureEligible, let window else { return releaseCapture() }
-        guard cursor == nil else { return }
+        guard captureEligible else { return releaseCapture() }
+        #if APP_STORE
+        isCapturing = true
+        #else
+        guard !isCapturing, let window else { return }
         gestureLock.begin(in: window)
         cursor = CapturedCursor(window)
         selectSource()
+        #endif
     }
 
+    #if !APP_STORE
     private func selectSource() {
         raw?.disconnect()
         raw = nil
@@ -164,18 +179,25 @@ final class TrackpadView: NSView {
         }
         usingRawInput = raw != nil
     }
+    #endif
 
     private func releaseCapture() {
+        #if APP_STORE
+        isCapturing = false
+        #else
         gestureLock.end()
         raw?.disconnect()
         raw = nil
         cursor = nil
         usingRawInput = false
+        #endif
         clear()
     }
 
     private func clear() {
+        #if !APP_STORE
         cancelFallback()
+        #endif
         identities.removeAll()
         positions.removeAll()
         if appKit.hasContacts { onSensorFrame?([]) }
@@ -184,12 +206,16 @@ final class TrackpadView: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        cursor == nil ? nil : super.hitTest(point)
+        isCapturing ? super.hitTest(point) : nil
     }
 
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) { setForce(stage: 0, value: 0, time: event.timestamp) }
+
+    #if !APP_STORE
     // Only a captured view participates in hit testing. End the gesture
     // responder chain here even when the optional session tap is unavailable.
-    override var mouseDownCanMoveWindow: Bool { false }
     override func beginGesture(with event: NSEvent) {}
     override func endGesture(with event: NSEvent) {}
     override func swipe(with event: NSEvent) {}
@@ -197,14 +223,13 @@ final class TrackpadView: NSView {
     override func rotate(with event: NSEvent) {}
     override func smartMagnify(with event: NSEvent) {}
     override func quickLook(with event: NSEvent) {}
-    override func mouseDown(with event: NSEvent) {}
-    override func mouseUp(with event: NSEvent) { setForce(stage: 0, value: 0, time: event.timestamp) }
     override func mouseDragged(with event: NSEvent) {}
     override func rightMouseDown(with event: NSEvent) {}
     override func rightMouseUp(with event: NSEvent) {}
     override func otherMouseDown(with event: NSEvent) {}
     override func otherMouseUp(with event: NSEvent) {}
     override func scrollWheel(with event: NSEvent) {}
+    #endif
 
     override func touchesBegan(with event: NSEvent) { readTouches(event) }
     override func touchesMoved(with event: NSEvent) { readTouches(event) }
@@ -218,7 +243,7 @@ final class TrackpadView: NSView {
     }
 
     private func readTouches(_ event: NSEvent) {
-        guard cursor != nil else { return }
+        guard isCapturing else { return }
         let touches = event.touches(matching: .touching, in: self)
         var current: [Int: NSObjectProtocol] = [:]
         positions = touches.compactMap { touch in
@@ -242,6 +267,9 @@ final class TrackpadView: NSView {
     }
 
     private func checkSource() {
+        #if APP_STORE
+        publishAppKit()
+        #else
         guard let raw else { return publishAppKit() }
         // A registered device may be silent, e.g. if using an external pad,
         // or disappear before reporting the last lift. Give the sensor
@@ -267,8 +295,10 @@ final class TrackpadView: NSView {
             fallback = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.045, execute: work)
         }
+        #endif
     }
 
+    #if !APP_STORE
     private func cancelFallback() {
         fallback?.cancel()
         fallback = nil
@@ -282,20 +312,23 @@ final class TrackpadView: NSView {
         publish([])
         publishAppKit()
     }
+    #endif
 
     override func pressureChange(with event: NSEvent) {
         setForce(stage: event.stage, value: Double(event.pressure), time: event.timestamp)
     }
 
     private func setForce(stage: Int, value: Double, time: Double) {
-        guard cursor != nil, value.isFinite else { return }
+        guard isCapturing, value.isFinite else { return }
         // Keep the current stage through a handoff from a silent raw device.
         let frame = appKit.pressure(stage: stage, value: value, time: time)
+        #if !APP_STORE
         if let raw {
             raw.pressure(stage: stage, value: value, time: time)
-        } else if let frame {
-            publishAppKitFrame(frame)
+            return
         }
+        #endif
+        if let frame { publishAppKitFrame(frame) }
     }
 
     private func publishAppKit() {
@@ -464,6 +497,7 @@ final class SensorRelay: Sendable {
     }
 }
 
+#if !APP_STORE
 /// Pointer capture works independently of permission to filter Dock swipes.
 private final class CapturedCursor {
     private let detached: Bool
@@ -640,3 +674,4 @@ func decodeContacts(_ data: UnsafeRawPointer?, count: Int, timestamp: Double = 0
     }
     return frame
 }
+#endif

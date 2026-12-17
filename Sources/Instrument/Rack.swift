@@ -68,6 +68,7 @@ struct ExpressionBank: View {
                         Divider()
                         ChoiceRow("Load Undertow    U", symbol: "water.waves") { s.undertow() }
                     }
+                    #if !APP_STORE
                     Image(systemName: "arrow.right").foregroundStyle(.white)
                     Selector(
                         name: "Blend toward this sound as the contact widens", value: s.neural.areaProfile.rawValue,
@@ -79,13 +80,16 @@ struct ExpressionBank: View {
                             }
                         }
                     }
+                    #endif
                 }.padding(.horizontal, g.size.width < 755 ? 0 : 10)
                 Spacer(minLength: 0)
                 HStack(spacing: 0) {
                     MetalKnob("Depth", $s.neural.depth, 0.9, d, glass: true, expression: .depth)
                     MetalKnob("Motion", $s.neural.motion, 0.58, d, glass: true, expression: .motion)
                     MetalKnob("Hand link", $s.neural.coupling, 0.86, d, glass: true, expression: .link)
+                    #if !APP_STORE
                     MetalKnob("Area blend", $s.neural.areaMix, 0.80, d, glass: true, expression: .blend)
+                    #endif
                 }.opacity(s.neural.enabled ? 1 : 0.58)
                 Spacer(minLength: 0)
             }.padding(.horizontal, 37).padding(.top, 14).padding(.bottom, 18)

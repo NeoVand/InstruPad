@@ -3,6 +3,7 @@ import SwiftUI
 
 @main struct InstruPad {
     static func main() throws {
+        #if !APP_STORE
         // This short-lived helper has no window, audio device or session.
         // Wait for the old process to finish saving before opening the app.
         let args = CommandLine.arguments
@@ -69,6 +70,7 @@ import SwiftUI
                 to: URL(fileURLWithPath: CommandLine.arguments[index + 1]))
             return
         }
+        #endif
         let app = NSApplication.shared
         let delegate = Application()
         app.setActivationPolicy(.regular)
@@ -82,7 +84,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: NSWindow!
     private var monitor: Any?
     private let pad = TrackpadView()
+    #if !APP_STORE
     private var restarting = false
+    #endif
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let screen = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1440, height: 900)
@@ -112,8 +116,10 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
             content.addSubview(view)
         }
         pad.onSensorFrame = { [weak player = studio.player] in player?.submit($0) }
+        #if !APP_STORE
         pad.onRawInputChanged = { [weak self] in self?.studio.rawActive = $0 }
         pad.gestureLock.onChange = { [weak self] in self?.studio.gestureStatus = $0 }
+        #endif
         window.minSize = NSSize(width: 990, height: 620)
         window.center()
         refreshGeometry()
@@ -142,9 +148,14 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
             withTitle: "About InstruPad \(version)",
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: "")
+        #if APP_STORE
+        app.addItem(withTitle: "Privacy Policy…", action: #selector(privacyPolicy), keyEquivalent: "").target = self
+        #endif
         app.addItem(.separator())
         app.addItem(withTitle: "Hide InstruPad", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        #if !APP_STORE
         app.addItem(withTitle: "Restart InstruPad", action: #selector(restart), keyEquivalent: "r").target = self
+        #endif
         app.addItem(withTitle: "Quit InstruPad", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let file = submenu("File")
         file.addItem(withTitle: "Export loop as WAV…", action: #selector(export), keyEquivalent: "e").target = self
@@ -166,6 +177,19 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func keys() { studio.showingKeys.toggle() }
     @objc private func guide() { studio.showGuide() }
 
+    #if APP_STORE
+    @MainActor @objc private func privacyPolicy() {
+        guard window.attachedSheet == nil else { return }
+        studio.capturing = false
+        studio.release()
+        let alert = NSAlert()
+        alert.messageText = "InstruPad Privacy Policy"
+        alert.informativeText = Bundle.main.url(forResource: "Privacy", withExtension: "txt")
+            .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+            ?? "The bundled privacy policy could not be opened."
+        alert.beginSheetModal(for: window)
+    }
+    #else
     @MainActor @objc private func restart() {
         guard !restarting, window.attachedSheet == nil else { return }
         guard !studio.exporting else {
@@ -184,6 +208,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
             studio.notice = "Couldn’t restart InstruPad. \(error.localizedDescription)"
         }
     }
+
+    #endif
 
     @MainActor private func handle(_ event: NSEvent) -> Bool {
         guard NSApp.keyWindow === window, window.attachedSheet == nil, !(event.window?.firstResponder is NSTextView)
@@ -211,7 +237,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case 9 where studio.discovering: studio.audition()  // V
         case 24 where studio.discovering, 27 where studio.discovering: studio.rateSound(code == 24)
         case 8: studio.togglePressure()  // C
+        #if !APP_STORE
         case 16: studio.neural.pressureRepeats.enabled.toggle()  // Y
+        #endif
         case 31: studio.scene.layerMode = studio.scene.layerMode.next  // O
         case 43: studio.neural.tremoloBypassed.toggle()  // comma
         case 47: studio.echoBypassed.toggle()  // period

@@ -210,6 +210,11 @@ struct DynamicsPanel: View {
             HStack(spacing: 7) {
                 Etch("Pressure", 12, 1.8)
                 Spacer(minLength: 2)
+                #if APP_STORE
+                Text("Shared Force Touch")
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(Bank.pressure.light)
+                    .help("Each finger controls its own pitch. Force Touch adds pressure to one note in a chord.")
+                #else
                 HardwareToggle(on: $s.neural.pressureRepeats.enabled)
                     .accessibilityLabel("Pressure repeat")
                     .help("Repeat a note with a quick pressure rebound    Y")
@@ -235,6 +240,7 @@ struct DynamicsPanel: View {
                         }
                     }
                 }.frame(width: 86, alignment: .leading)
+                #endif
             }.frame(height: 26)
             Spacer(minLength: 5)
             HStack(spacing: 16) {

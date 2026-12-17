@@ -18,7 +18,11 @@ enum LayerBlend: String, CaseIterable, Codable {
         switch self {
         case .stack: return "Play all layers at their mixer levels."
         case .rise: return "Keep the first sound and lean in to add the others."
+        #if APP_STORE
+        case .morph: return "Press past the first click to move through the sounds. Try Sea Glass."
+        #else
         case .morph: return "Move through the sounds with each finger’s pressure. Try Sea Glass."
+        #endif
         }
     }
 

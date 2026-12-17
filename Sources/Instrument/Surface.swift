@@ -107,6 +107,30 @@ struct Guide: View {
     @Binding var show: Bool
     @AppStorage("guideLargeType") private var large = false
 
+    #if APP_STORE
+    private static let perform = "Enter Perform in full screen. Keep the pointer over InstruPad. Press Return again for Controls. Keypad Enter also works."
+    private static let escape = "Stop all sound and return to Controls. In full-screen Controls, Esc also exits full screen."
+    private static let holdPitch = "Hold pitch while playing tremolo."
+    private static let pressure = (
+        "Force Touch",
+        "Touch your melody note first, then add harmony. Press past the first click to swell that first note. For louder notes without clicking, choose Linear under Pressure."
+    )
+    private static let gestures = "macOS gestures stay active. If a swipe switches desktops, check Trackpad → More Gestures in System Settings."
+    private static let layers = "Cycle Stack, Rise and Morph. In Sea Glass, press slowly between clicks to move from flute to violin to Undertow."
+    private static let quit = ("⌘Q", "Save and quit.")
+    #else
+    private static let perform = "Enter Perform in full screen. Press again for the pointer. Keypad Enter also works."
+    private static let escape = "Stop all sound and restore the pointer. In full-screen Controls, Esc also exits full screen."
+    private static let holdPitch = "Hold pitch and suppress repeated attacks while playing tremolo."
+    private static let pressure = (
+        "Y",
+        "Toggle pressure repeats. They start off. Choose Firm, Normal or Light under Pressure. Try Driftwood with Touch on, ease off a held note and press quickly again."
+    )
+    private static let gestures = "Choose Gesture Lock under … to block desktop swipes. A checked shield means filtering is active."
+    private static let layers = "Cycle Stack, Rise and Morph. Try Sea Glass and press slowly through flute, violin and Undertow. The mix moves independently for each finger."
+    private static let quit = ("⌘R   ⌘Q", "Save and restart, or save and quit.")
+    #endif
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 13) {
@@ -133,14 +157,8 @@ struct Guide: View {
                                 "/",
                                 "Show or hide the keyboard map. Press the keys on your Mac or click the note and chord rows."
                             ),
-                            (
-                                "Return",
-                                "Enter Perform in full screen. Press again for the pointer. Keypad Enter also works."
-                            ),
-                            (
-                                "Esc",
-                                "Stop all sound and restore the pointer. In full-screen Controls, Esc also exits full screen."
-                            ),
+                            ("Return", Self.perform),
+                            ("Esc", Self.escape),
                             (
                                 "A–L  ;  ’",
                                 "Play the eleven notes printed on the glass. The keys follow US keyboard positions."
@@ -150,7 +168,7 @@ struct Guide: View {
                                 "Play chords in your scale. The chord keys show their notes. Each chord moves smoothly from the previous voicing."
                             ),
                             ("Space", "Hold to sustain notes. Release to lift the pedal."),
-                            ("B", "Hold pitch and suppress repeated attacks while playing tremolo."),
+                            ("B", Self.holdPitch),
                             ("Shift", "Hold for continuous bends or a brighter attack on the letter keys."),
                             ("Z   X", "Move the live notes down or up an octave."),
                             ("↓   ↑", "Lower or raise master volume by four percentage points."),
@@ -166,10 +184,7 @@ struct Guide: View {
                                 "Legato",
                                 "Try Rosin & Air in Guided. Slide across an octave in one bow. Switch to Snap for a new bow on every note."
                             ),
-                            (
-                                "Y",
-                                "Toggle pressure repeats. They start off. Choose Firm, Normal or Light under Pressure. Try Driftwood with Touch on, ease off a held note and press quickly again."
-                            ),
+                            Self.pressure,
                             (
                                 "Hand Link",
                                 "Hold a low note lightly, sound its octave and lift the upper finger. The gold center shows the resonance left in the low note."
@@ -185,10 +200,7 @@ struct Guide: View {
                             ("[   ]", "Decrease or increase sensitivity by five percentage points."),
                             ("E", "Rock to set the motion rate. Press E to cycle through Flow, Tone, Pan and Pulse."),
                             ("Shift + drag", "Adjust a knob or fader in smaller steps. Double-click to reset it."),
-                            (
-                                "Gestures",
-                                "Choose Gesture Lock under … to block desktop swipes. A checked shield means filtering is active."
-                            ),
+                            ("Gestures", Self.gestures),
                         ])
                     group(
                         "Sounds and layers",
@@ -198,7 +210,7 @@ struct Guide: View {
                                 "Previous or next sound. During playback the change applies to your loop. Use the bars menu to restore the recorded instruments."
                             ),
                             ("U", "Load Undertow and turn on neural expression."),
-                            ("O", "Cycle Stack, Rise and Morph. Try Sea Glass and press slowly through flute, violin and Undertow. The mix moves independently for each finger."),
+                            ("O", Self.layers),
                             (",   .", "Comma bypasses rhythmic tremolo. Period mutes the echo. Tap again to restore the same settings. Both work during playback."),
                             ("N   T", "N toggles neural expression. T selects the next profile."),
                             (
@@ -240,7 +252,7 @@ struct Guide: View {
                             ("?   ⌘/", "Open this guide with Shift and slash, or Command and slash."),
                             ("⌃⌘F", "Toggle full screen."),
                             ("⌘H   ⌘W", "Hide InstruPad or close its window."),
-                            ("⌘R   ⌘Q", "Save and restart, or save and quit."),
+                            Self.quit,
                         ])
                 }.padding(.horizontal, 26).padding(.bottom, 24)
             }

@@ -1,3 +1,8 @@
+enum GestureLockStatus: Equatable {
+    case idle, needsAccess, unavailable, active
+}
+
+#if !APP_STORE
 import AppKit
 import ApplicationServices
 
@@ -30,10 +35,6 @@ struct PerformanceGestures {
         if phase == 4 || phase == 8 { swallowingSwipe = false }
         return consume
     }
-}
-
-enum GestureLockStatus: Equatable {
-    case idle, needsAccess, unavailable, active
 }
 
 /// A single foreground performance owns both the window lock and the tap.
@@ -159,3 +160,4 @@ enum GestureLockStatus: Equatable {
         if let tap { CFMachPortInvalidate(tap) }
     }
 }
+#endif

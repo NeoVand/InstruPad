@@ -8,6 +8,13 @@ struct PressurePanel: View {
     private var after: AftertouchCurve? { s.editingAftertouch ? s.neural.aftertouch : nil }
     private let sky = Color(hex: 0xb5d5e6)
     private let amber = Bank.pressure.light
+    #if APP_STORE
+    private let aftertouchLabel = "FORCE TOUCH"
+    private let aftertouchTip = "Press past the first click to shape one note. Lower Start for a lighter response."
+    #else
+    private let aftertouchLabel = "PER NOTE"
+    private let aftertouchTip = "Hold a chord. Press into one note to change its tone. Lower Start for a lighter response."
+    #endif
 
     var body: some View {
         GeometryReader { g in
@@ -100,7 +107,7 @@ struct PressurePanel: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: compact ? 10 : 18) {
                 if after != nil {
-                    Text("PER NOTE").tracking(1).font(.system(size: 11, weight: .semibold)).foregroundStyle(sky)
+                    Text(aftertouchLabel).tracking(1).font(.system(size: 11, weight: .semibold)).foregroundStyle(sky)
                     Button("Reset") { s.neural.aftertouch = AftertouchCurve() }
                         .foregroundStyle(amber).disabled(s.capturing)
                         .accessibilityLabel("Reset aftertouch")
@@ -149,7 +156,7 @@ struct PressurePanel: View {
             Spacer(minLength: 3)
             Text(
                 after != nil
-                    ? "Hold a chord. Press into one note to change its tone. Lower Start for a lighter response."
+                    ? aftertouchTip
                     : s.calibrationHint
                         ?? (s.capturing
                             ? "Rest one finger lightly and tap Q. Then press firmly and tap W."

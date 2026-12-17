@@ -4,7 +4,13 @@
 
 InstruPad is a native macOS instrument for an Apple trackpad and the Mac typing keyboard. Each finger can shape its own note while your other hand plays chords, changes sounds or records a loop. The water under each note follows the contact, its pressure and its motion.
 
-[Get the Mac app](https://github.com/NeoVand/InstruPad/releases/latest) · [Build from source](#build-from-source) · [Player’s guide](Docs/Guide.md) · [Keyboard map](Docs/Images/keys.jpg) · [MPE setup](Docs/Guide.md#midi-and-touch-hardware)
+[Download from GitHub](https://github.com/NeoVand/InstruPad/releases/latest) · [Build from source](#build-from-source) · [Player’s guide](Docs/Guide.md) · [Keyboard map](Docs/Images/keys.jpg) · [MPE setup](Docs/Guide.md#midi-and-touch-hardware)
+
+[Support](Docs/Support.md) · [Privacy policy](Docs/Privacy.md) · [Mac App Store build and distribution](Docs/Distribution.md)
+
+**GitHub edition.** The current download for Apple silicon uses an ad hoc signature. The demos and guide below show its enhanced touch controls, including Area blend, pressure repeats and Gesture Lock.
+
+**Mac App Store edition.** This separate build is in preparation. It tracks each finger’s movement with AppKit and shares one Force Touch signal. Touch the melody first, add harmony, then press through the first click to swell the melody. Each edition saves its own session.
 
 ## The Last Light
 
@@ -51,7 +57,7 @@ Listen for the top note, then the middle, then the bass. In the first three seco
 3. Hold **1** on your Mac keyboard for a chord. Rock a fingertip in place to set the rhythm of its motion LFO. Add another finger and let it stay still.
 4. Press **Return** to get the pointer back. Press **C** and select **Aftertouch**. Adjust **Start**, **Peak** and **Depth** independently of the volume curve. Press **Return** to watch your fingers on the curve as you play.
 
-**Esc** silences the instrument and releases the pointer. **/** opens the playable keyboard map. **⌘R** saves and restarts the app.
+**Esc** silences the instrument and returns you to Controls. **/** opens the playable keyboard map. In the GitHub edition, **⌘R** saves and restarts the app.
 
 ## How a touch becomes sound
 

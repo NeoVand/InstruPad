@@ -4,6 +4,7 @@ import os
 @testable import Instrument
 
 final class TrackpadTests: XCTestCase {
+    #if !APP_STORE
     // Synthetic sensor packets exercise the production decoder without a
     // physical device, taking over the cursor or opening the private framework.
     private struct Finger {
@@ -197,6 +198,7 @@ final class TrackpadTests: XCTestCase {
         }
         XCTAssertNil(PadFinger(id: 1, x: 0.2, y: 0.4, pressure: 0.3).footprint)
     }
+    #endif
 
     func testMotionIsPerFingerAndUsesTheSensorClock() throws {
         var input = PadExpression(enhanced: false)

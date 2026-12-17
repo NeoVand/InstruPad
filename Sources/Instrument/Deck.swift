@@ -131,6 +131,7 @@ private struct Header: View {
                     .lineLimit(1).fixedSize()
             }.shadow(color: .black, radius: 1, y: 1)
             Groove(vertical: true).frame(height: 26)
+            #if !APP_STORE
             Button {
                 s.raw.toggle()
             } label: {
@@ -139,6 +140,7 @@ private struct Header: View {
                     Etch("Touch", 11, 1.2)
                 }.frame(height: 34).contentShape(Rectangle())
             }.help("Use enhanced trackpad input. In Perform the light shows whether raw contact data is available.")
+            #endif
             Button {
                 s.mpe.toggle()
             } label: {
@@ -168,10 +170,14 @@ private struct Header: View {
                 s.performMode()
             } label: {
                 HStack(spacing: 9) {
+                    #if APP_STORE
+                    Image(systemName: s.capturing ? "slider.horizontal.3" : "play.fill")
+                    #else
                     Image(
                         systemName: s.capturing
                             ? (s.gestureStatus == .active ? "checkmark.shield.fill" : "exclamationmark.shield")
                             : "play.fill")
+                    #endif
                     Etch(s.capturing ? "Controls" : "Perform", 13, 1)
                     KeyMark("↩", size: 13)
                 }.frame(width: 148, height: 43)
@@ -200,12 +206,20 @@ private struct Header: View {
             }.popover(isPresented: $calibration) { PadCalibration(s: s, fit: layout.fit) }
                 .help("Match the glass to your physical trackpad. Full screen centers it on the display.")
             Groove(vertical: true).frame(height: 26)
+            #if APP_STORE
+            Button {
+                s.showGuide()
+            } label: {
+                Image(systemName: "questionmark.circle").font(.system(size: 17))
+            }.help("Playing guide    ?  or  ⌘/").accessibilityLabel("Playing guide")
+            #else
             Button {
                 s.showGestureSetup()
             } label: {
                 Image(systemName: s.gestureStatus == .active ? "checkmark.shield.fill" : "shield")
                     .font(.system(size: 17))
             }.help("Gesture Lock setup").accessibilityLabel("Gesture Lock")
+            #endif
             Button {
                 s.showingKeys.toggle()
             } label: {
@@ -292,9 +306,13 @@ private struct Header: View {
             Picker("Pitch", selection: $s.keymap.mode) {
                 ForEach(PitchMode.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
             }
+            #if !APP_STORE
             Toggle("Enhanced trackpad input", isOn: $s.raw)
+            #endif
             Button("Pressure curve    C") { s.togglePressure() }
+            #if !APP_STORE
             Button("Gesture Lock…") { s.showGestureSetup() }
+            #endif
             Toggle("Send MPE output", isOn: $s.mpe)
             if s.mpe {
                 Picker("CC74 source", selection: $s.mpeRoute) {

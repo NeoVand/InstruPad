@@ -76,7 +76,11 @@ enum InputID: Hashable {
             configure()
         }
     }
+    #if APP_STORE
+    private let raw = false
+    #else
     var raw = true { didSet { pad?.useRawInput = raw } }
+    #endif
     var rawActive = false
     var gestureStatus: GestureLockStatus = .idle
     var mpeRoute = MPERoute.aftertouch {
@@ -164,7 +168,9 @@ enum InputID: Hashable {
             scene = saved.scene
             keymap = saved.map
             volume = saved.volume
+            #if !APP_STORE
             raw = saved.raw
+            #endif
             instruments = saved.instruments
             loop.bpm = saved.tempo
             loop.bars = saved.bars
@@ -172,6 +178,11 @@ enum InputID: Hashable {
             mpeRoute = saved.mpeRoute ?? (saved.neuralMPE == true ? .neural : .aftertouch)
             audio.restoreBuffer(saved.frames)
         } else {
+            #if APP_STORE
+            // AppKit has a fixed pre-click level. Give a first-time player
+            // some headroom above silence even on a pad without Force Touch.
+            pressureCurve = .balanced
+            #endif
             scene = .undertow
         }
         if let data = try? Data(contentsOf: loopFile),
@@ -196,7 +207,12 @@ enum InputID: Hashable {
         var bars: Int, takes: [[BeatEvent]]
     }
     private var loopFile: URL {
+        #if APP_STORE
+        // The store has a private container, separate from the direct build.
+        let name = "InstruPad-Store"
+        #else
         let name = Bundle.main.bundleIdentifier == "music.instrupad.InstruPad" ? "InstruPad" : "InstruPad-Development"
+        #endif
         return URL.applicationSupportDirectory.appending(path: name + "/current.loop")
     }
     func save() {
@@ -341,13 +357,18 @@ enum InputID: Hashable {
             window?.toggleFullScreen(nil)
         } else if capturing {
             capturing = false
-        } else if !UserDefaults.standard.bool(forKey: "gestureLockExplained") && !AXIsProcessTrusted() {
-            showGestureSetup(beforePlaying: true)
         } else {
+            #if !APP_STORE
+            if !UserDefaults.standard.bool(forKey: "gestureLockExplained") && !AXIsProcessTrusted() {
+                showGestureSetup(beforePlaying: true)
+                return
+            }
+            #endif
             capturing = true
         }
     }
 
+    #if !APP_STORE
     @MainActor func showGestureSetup(beforePlaying: Bool = false) {
         guard let window, window.attachedSheet == nil else { return }
         let trusted = AXIsProcessTrusted()
@@ -364,6 +385,7 @@ enum InputID: Hashable {
             }
         }
     }
+    #endif
     func panic() {
         loop.stop()
         release()
