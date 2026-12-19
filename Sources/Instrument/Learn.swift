@@ -150,6 +150,8 @@ struct LearnGuide: View {
     @Binding var show: Bool
     @State private var lesson: Lesson
     @State private var reference = false
+    @State private var songs = false
+    var songDirectory: URL?
 
     init(s: Studio, show: Binding<Bool>, initial: Lesson? = nil) {
         self.s = s
@@ -166,6 +168,11 @@ struct LearnGuide: View {
                     Image(systemName: "graduationcap").font(.system(size: 20)).foregroundStyle(Color.moss)
                     Text("Learn InstruPad").font(.system(size: 21, weight: .semibold, design: .rounded))
                     Spacer()
+                    Button { songs.toggle() } label: {
+                        Label(songs ? "Lessons" : "Songs", systemImage: songs ? "list.bullet" : "music.note.list")
+                            .frame(width: 99, height: 31)
+                    }.buttonStyle(HardwareKey(lit: songs))
+                        .help(songs ? "Return to the playing lessons" : "Hear six songs or take over the melody")
                     Button { reference = true } label: {
                         Label("Reference", systemImage: "book.closed").frame(width: 117, height: 31)
                     }.buttonStyle(HardwareKey(subtle: true)).help("Complete keyboard reference and larger text")
@@ -174,21 +181,10 @@ struct LearnGuide: View {
                     }.buttonStyle(HardwareKey(lit: true)).keyboardShortcut(.cancelAction)
                 }.padding(.horizontal, 21).frame(height: 59)
                 Groove()
-                HStack(spacing: 0) {
-                    VStack(spacing: 3) {
-                        ForEach(Lesson.allCases, id: \.self) { item in
-                            Button { lesson = item } label: {
-                                HStack(spacing: 9) {
-                                    Image(systemName: item.symbol).frame(width: 19)
-                                    Text(item.rawValue).lineLimit(1)
-                                    Spacer(minLength: 0)
-                                }.padding(.horizontal, 12).frame(height: 31)
-                            }.buttonStyle(HardwareKey(lit: item == lesson, subtle: true))
-                                .accessibilityAddTraits(item == lesson ? .isSelected : [])
-                        }
-                    }.frame(width: 153).padding(.horizontal, 12)
-                    Groove(vertical: true)
-                    detail.padding(.horizontal, 22).padding(.vertical, 17)
+                if songs {
+                    SongBook(s: s, show: $show, directory: songDirectory)
+                } else {
+                    lessons
                 }
             }
             .frame(width: 680, height: 500)
@@ -196,6 +192,25 @@ struct LearnGuide: View {
             .foregroundStyle(Color.pearl)
             .background(LinearGradient(colors: [Color(hex: 0x142734), .coast], startPoint: .topLeading, endPoint: .bottom))
             .consoleBank(.layer(0)).environment(\.colorScheme, .dark)
+        }
+    }
+
+    private var lessons: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 3) {
+                ForEach(Lesson.allCases, id: \.self) { item in
+                    Button { lesson = item } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: item.symbol).frame(width: 19)
+                            Text(item.rawValue).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }.padding(.horizontal, 12).frame(height: 31)
+                    }.buttonStyle(HardwareKey(lit: item == lesson, subtle: true))
+                        .accessibilityAddTraits(item == lesson ? .isSelected : [])
+                }
+            }.frame(width: 153).padding(.horizontal, 12)
+            Groove(vertical: true)
+            detail.padding(.horizontal, 22).padding(.vertical, 17)
         }
     }
 

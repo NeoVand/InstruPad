@@ -38,7 +38,7 @@ enum Song: String, CaseIterable {
     }
     var exercise: String {
         switch self {
-        case .backshore: "Play K, L, then ; on the first two beats of each bar. Leave the last two beats for the reply."
+        case .backshore: "Start on K, then play the next two keys to its right. Leave beats three and four for the reply."
         case .foamLines: "Sweep slowly across the top of the pad. Stop on A4, press through both clicks and pull to the right."
         case .skipStone: "Brush three notes near the bottom on each beat. Sweep higher on beat four to let the strings ring."
         case .secondTide: "Play H, J, K, L in the first bar. Stay quiet in the next. Let the recorded partner answer every other bar."
