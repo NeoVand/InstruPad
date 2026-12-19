@@ -12,6 +12,19 @@ InstruPad is a native macOS instrument for an Apple trackpad and the Mac typing 
 
 **Enhanced input.** The original Apple silicon ZIP and Swift package include extra controls for individual pressure estimates, Area blend, pressure repeats and Gesture Lock. This experimental edition uses an ad hoc signature and saves a separate session. Some demos and the [keyboard map](Docs/Images/keys.jpg) show those controls. See the [edition guide](Docs/Support.md#which-touch-controls-are-available) before switching.
 
+## Inside the 3.5 preview
+
+[**Watch Low Sun with sound · 44 seconds**](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/LowSun.mp4) · [Listen in stereo](Docs/Audio/LowSun.m4a) · [Follow the score](Tests/InstrumentTests/SynthReelTests.swift)
+
+[![The InstruPad layer editor beside a played note on the water, showing the bowed Axis voice and its filter.](Docs/Images/low-sun.jpg)](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/LowSun.mp4)
+
+The build from **main** has 36 new layered instruments and 57 editable voices. The download above is the stable 2.8 release. *Low Sun* uses the native synth, scripted touches and a captured layer editor. Listen for the change from electric keys to a bowed melody at 0:10 and the filter opening at 0:21.
+
+1. Pick **Beach Bum** under **Electric keys**. Play a note gently and lean in to hear the second and third layers.
+2. Press **⌥1**, **⌥2** or **⌥3** for a layer’s controls. Try **Filter** and **LFO**, or open **Full edit** to audition a variation against the sound you started with. Save the mix with **Save as…** in the top sound menu.
+3. Turn on **Arp** with **⌥A** and hold a chord on **1–7**. Keep the melody free on the pad. Open the arrow beside Arp to try Touch, Hold, triplets and different note orders.
+4. Choose the **graduation cap** or press **?** for illustrated lessons. See [trackpad capabilities](Docs/TrackpadResearch.md) for the differences between input modes.
+
 ## The Last Light
 
 [**▶ Watch with sound · 22 seconds**](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/the-last-light.mp4) · [Follow the score](Tests/InstrumentTests/TheLastLight.swift)
