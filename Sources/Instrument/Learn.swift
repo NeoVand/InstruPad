@@ -122,7 +122,8 @@ enum Lesson: String, CaseIterable {
             return [
                 ("MPE", "Enable MPE in the top bar. Choose InstruPad MPE as the input to a track in your music app."),
                 ("2–16", "Enable the lower MPE zone on the receiving instrument. Set per-note bend to ±48 semitones."),
-                ("CC74", "Select Vertical slide. Hold a note and slide up. Map CC74 to filter cutoff in the receiving synth."),
+                ("CC74", "Try Vertical slide. Map CC74 to filter cutoff and slide up as you hold a note."),
+                ("⇧⌘E", "Export a loop as separate MIDI tracks or keep your bends and pressure together in MPE."),
             ]
         case .clock:
             return [

@@ -39,6 +39,7 @@ final class PanelPreviewTests: XCTestCase {
         s.select(first)
 
         try await capturePerformances(preferences: prefs, file: file)
+        try captureMIDI(preferences: prefs, file: file)
 
         // A bank with nine recipes, a shorter bank, an edited resonant
         // filter with macro modulation and an unmodified legacy voice.
@@ -118,6 +119,38 @@ final class PanelPreviewTests: XCTestCase {
             let guide = LearnGuide(s: s, show: .constant(true), initial: lesson)
             try capture("lesson-\(index + 1)", guide, studio: s, size: CGSize(width: 680, height: 500))
         }
+    }
+
+    @MainActor private func captureMIDI(preferences: UserDefaults, file: URL) throws {
+        let studio = Studio(preferences: preferences, loopFile: file)
+        studio.loop.onSave = {}
+        defer { studio.panic() }
+        if ProcessInfo.processInfo.environment["PAD_MIDI_DEMO"] == "1" {
+            let url = URL(fileURLWithPath: ".build/Backshore.instrupad")
+            try studio.restorePerformance(PerformanceFile.read(from: url))
+        } else {
+            studio.loop.bars = 8
+            let song = EnsembleStudy.score(voice: .percussion, style: .sway, mix: 0.8, chords: true)
+            studio.loop.load([song], persist: false)
+        }
+        let export = studio.midiExport()
+        let plan = try export.prepare()
+        let selection = MIDISelection(route: .aftertouch)
+        func screenshot(_ key: String) throws -> CGSize {
+            let panel = MIDIExportPanel(plan: plan, selection: selection)
+            let size = try capture(key, panel, studio: studio)
+            XCTAssertEqual(size.width, 410, accuracy: 1)
+            XCTAssertLessThan(size.height, 217)
+            return size
+        }
+        let before = try screenshot("midi-tracks")
+        XCTAssertTrue(plan.melodic)
+        XCTAssertTrue(plan.drums)
+        selection.format = .mpe
+        selection.route = .neural
+        let after = try screenshot("midi-mpe")
+        XCTAssertEqual(before, after, "Switching format must not resize the native save panel")
+        XCTAssertEqual(studio.mpeRoute, export.score.route)
     }
 
     @MainActor private func capturePerformances(preferences: UserDefaults, file: URL) async throws {

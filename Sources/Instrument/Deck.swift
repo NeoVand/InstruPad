@@ -333,7 +333,8 @@ private struct Header: View {
             }
             Button("Restart audio") { s.audio.start() }
             Divider()
-            Button("Export loop as WAV…") { s.export() }.disabled(s.loop.count == 0 || s.exporting)
+            Button("Export loop as WAV…") { s.export() }.disabled(s.loop.count == 0 || !s.canTransfer)
+            Button("Export MIDI…") { s.exportMIDI() }.disabled(s.loop.count == 0 || !s.canTransfer)
             Button("Stop all sound    Esc") { s.panic() }
         } label: {
             Image(systemName: "ellipsis").font(.system(size: 18, weight: .bold)).frame(height: 36)

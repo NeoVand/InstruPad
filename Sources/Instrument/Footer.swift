@@ -64,7 +64,7 @@ struct Footer: View {
                         KeyMark("⌘E", size: 11)
                     }
                 }
-                .disabled(loop.count == 0 || !s.canTransfer).help("Export loop as WAV")
+                .disabled(loop.count == 0 || !s.canTransfer).help("Export loop as WAV    ⌘E  ·  Export MIDI    ⇧⌘E")
             }.frame(height: 28)
             if loop.count > 0 || loop.armed || loop.playing || loop.paused {
                 LoopMap(loop: loop, keymap: s.keymap, revision: loop.revision).equatable()
@@ -228,8 +228,11 @@ struct PerformanceChoices: View {
             ChoiceRow("Open Safety Copy…", copy, symbol: "clock.arrow.circlepath") {
                 s.openSafetyCopy()
             }.lineLimit(1).minimumScaleFactor(0.9).help(copy).disabled(!s.canTransfer || !s.hasSafetyCopy)
-            ChoiceRow("Export WAV…", "24-bit stereo audio", symbol: "square.and.arrow.up", shortcut: "⌘E") {
+            ChoiceRow("Export WAV…", symbol: "waveform", shortcut: "⌘E") {
                 s.export()
+            }.disabled(!s.canTransfer || s.loop.count == 0)
+            ChoiceRow("Export MIDI…", symbol: "pianokeys", shortcut: "⇧⌘E") {
+                s.exportMIDI()
             }.disabled(!s.canTransfer || s.loop.count == 0)
             Divider()
             ChoiceRow("Undo last take", symbol: "arrow.uturn.backward", shortcut: "⌘Z") {

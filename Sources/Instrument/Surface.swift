@@ -415,7 +415,9 @@ struct Guide: View {
                             ("⌘Z", "Undo the last take. Press ⇧⌘Z to restore it with its mix."),
                             ("⌘S", "Save a performance with editable takes, mix and synths. Save an empty loop to keep just the setup."),
                             ("⌘O", "Open a performance. Use File → Swap with Previous Performance to go back."),
+                            ("⌘T", "Mix takes and add Duet. In Perform, adjust takes with the arrow keys."),
                             ("⌘E", "Export the loop as a stereo WAV."),
+                            ("⇧⌘E", "Save editable MIDI tracks or a single MPE performance with individual bends and pressure."),
                         ])
                     group(
                         "Application",
