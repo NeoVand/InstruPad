@@ -10,6 +10,39 @@ constexpr int block = 16;
 constexpr int duration = 2 * rate;
 using namespace rs;
 
+void layerClock() {
+    SineTable sine;
+    auto sample = [&](int wave, double period, double beat, float noise, int grid = 1) {
+        LayerShaper layer;
+        RSShape s = neutralShape;
+        s.depth = 1;
+        s.wave = wave;
+        s.beats = float(period);
+        s.grid = grid;
+        layer.set(s, true);
+        layer.prepare(sine, noise, rate, block, 120, 0, .5f, .5f, 0, true, beat);
+        return layer.smooth;
+    };
+    // Even a triplet late in a long performance starts at its exact phase.
+    constexpr double start = 24.0 * 1000000;
+    for (double period : {.125, .25, 1.0/3, .5, .75, 1., 1.5, 2., 4., 8.}) {
+        assert(std::abs(sample(0, period, start + .25*period, 0) - 1) < 1e-5f);
+        assert(std::abs(sample(0, period, start + .75*period, 0) + 1) < 1e-5f);
+    }
+    for (int wave=0; wave<=6; ++wave) {
+        // Grid starts agree even on voices with different noise seeds.
+        assert(sample(wave, 1, 23.6, -.9f) == sample(wave, 1, 23.6, .8f));
+        // A key-triggered layer ignores the shared clock entirely.
+        assert(sample(wave, 1, 0, .2f, 0) == sample(wave, 1, 23.6, .2f, 0));
+    }
+    const float a = sample(4, 1, start + .01, 0);
+    const float b = sample(4, 1, start + 1, 0);
+    assert(a == sample(4, 1, start + .99, 1));
+    assert(a != b && a != sample(4, 1, start + 24, 0));
+    assert(std::abs(sample(5, 1, start + 1.5, 0) - (a+b)*.5f) < 1e-6f);
+    assert(sample(5, 1, 0, 0) == sample(4, 1, gridPeriod - .5, 0));
+}
+
 struct HighPass {
     SVF stages[3];
     Coeff coeff[3]{{8500, rate, .517638f}, {8500, rate, 1.414214f}, {8500, rate, 1.931852f}};
@@ -127,6 +160,7 @@ double grainH3() {
 }
 }
 int main() {
+    layerClock();
     double h3 = grainH3();
     std::printf("Full-grain sine H3 relative to the fundamental %.2f dB\n", h3);
     assert(h3 < -36);

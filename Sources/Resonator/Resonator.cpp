@@ -8,7 +8,7 @@
 using namespace rs;
 
 namespace {
-enum class Action { On, Move, Level, Off, Panic, Set, Color, Shape };
+enum class Action { On, Move, Level, Off, Panic, Set, Color, Shape, Grid };
 struct Command {
     Action action;
     int id = 0, patch = 0;
@@ -21,6 +21,7 @@ struct Command {
     float link = 0;
     RSPart part = RSLead;
     RSShape shape = neutralShape;
+    double position = 0;
 };
 
 // Producers serialize writes. The audio thread takes a bounded snapshot.
@@ -99,7 +100,7 @@ struct RenderHistory {
         return {current, sum/count, values[count-1], values[(95*count-1)/100], count};
     }
 };
-static_assert(std::atomic<uint64_t>::is_always_lock_free);
+static_assert(std::atomic<uint64_t>::is_always_lock_free && std::atomic<double>::is_always_lock_free);
 
 // One writer, independent display channels. Keep the atomics outside the
 // inner render loops and never wait for a reader to catch up.
@@ -139,6 +140,8 @@ struct RSynth {
     LightMeters lights;
     std::atomic<bool> rendering{false};
     float peak = 0, beat = 0;
+    double grid = 0, gridError = 0;
+    std::atomic<double> gridMeter{0};
     Space effects;
     RenderHistory timing;
     std::vector<Sample> samples;
@@ -242,6 +245,11 @@ struct RSynth {
             resonance.store(0, std::memory_order_relaxed);
             lights.levels = {};
             beat = peak = 0;
+            grid = gridError = 0;
+            break;
+        case Action::Grid:
+            grid = c.position;
+            gridError = 0;
             break;
         case Action::Set:
             target = c.settings;
@@ -380,6 +388,15 @@ void rsOff(RSynth *s, int32_t id) {
 void rsPanic(RSynth *s) {
     if (s) s->queue.push({Action::Panic});
 }
+void rsGrid(RSynth *s, double beat) {
+    if (!s || !std::isfinite(beat)) return;
+    Command c{Action::Grid};
+    c.position = std::fmod(beat, gridPeriod);
+    if (c.position < 0) c.position += gridPeriod;
+    if (c.position >= gridPeriod) c.position = 0;
+    s->queue.push(c);
+}
+double rsGridBeat(RSynth *s) { return s ? s->gridMeter.load(std::memory_order_relaxed) : 0; }
 void rsSet(RSynth *s, RSControls c) {
     if (s) s->queue.push({Action::Set, 0, 0, 0, {}, {
         clamp(c.master), clamp(c.tone), clamp(c.attack), clamp(c.release), clamp(c.vibrato),
@@ -416,10 +433,10 @@ void rsRender(RSynth *s, float *left, float *right, int32_t frames) {
             const Stereo before{left[tap], right[tap]};
             if (!stealing && s->board.linked(int(&v - s->voices.data()))) {
                 float dl[16]{}, dr[16]{};
-                v.render(dl, dr, n, s->rate, s->sine, s->controls, s->beat, false, s->samples);
+                v.render(dl, dr, n, s->rate, s->sine, s->controls, s->beat, false, s->samples, s->grid);
                 s->board.capture(int(&v - s->voices.data()), left+i, right+i, dl, dr, n);
             } else {
-                v.render(left+i, right+i, n, s->rate, s->sine, s->controls, s->beat, stealing, s->samples);
+                v.render(left+i, right+i, n, s->rate, s->sine, s->controls, s->beat, stealing, s->samples, s->grid);
             }
             auto& sum = layer[unsigned(v.id) & 3];
             sum.l += left[tap] - before.l;
@@ -439,8 +456,15 @@ void rsRender(RSynth *s, float *left, float *right, int32_t frames) {
         }
         s->beat += n / (s->rate * s->controls.delaySeconds);
         if (s->beat >= 8) s->beat -= 8;
+        // Carry sub-ULP increments across blocks after long seeks. This
+        // clock runs even in silence and is independent of the echo delay.
+        const double add = double(n) * s->controls.bpm / (60.0 * s->rate) - s->gridError;
+        const double next = s->grid + add;
+        s->gridError = (next - s->grid) - add;
+        s->grid = next >= gridPeriod ? next - gridPeriod : next;
     }
     s->meter.store(s->peak, std::memory_order_relaxed);
+    s->gridMeter.store(s->grid, std::memory_order_relaxed);
     s->resonance.store(ring < 1.e-7f ? 0 : ring, std::memory_order_relaxed);
     s->lights.publish();
     s->timing.record(start, frames);

@@ -79,6 +79,9 @@ enum ModTarget: String, CaseIterable, Codable {
         }
     }
 }
+enum ModSync: String, CaseIterable, Codable {
+    case note = "Note", grid = "Grid"
+}
 enum ModRate: String, CaseIterable, Codable {
     case twoBars = "2 bars", bar = "1 bar", half = "1/2", dotted = "1/4 ·", quarter = "1/4"
     case skip = "1/8 ·", eighth = "1/8", triplet = "1/8 T", sixteenth = "1/16", rapid = "1/32"
@@ -107,6 +110,12 @@ struct SynthDesign: Equatable, Codable {
     var target: ModTarget = .cutoff
     var depth = 0.0
     var rate: ModRate = .half
+    // Missing in earlier performances. Keep Note implicit for file compatibility.
+    var clock: ModSync?
+    var syncMode: ModSync {
+        get { clock ?? .note }
+        set { clock = newValue == .grid ? .grid : nil }
+    }
 
     var shape: RSShape {
         func dial(_ i: Int) -> Float { macros.indices.contains(i) ? Float(unit(macros[i])) : 0.5 }
@@ -116,7 +125,7 @@ struct SynthDesign: Equatable, Codable {
             cutoff: Float(cutoff), resonance: Float(resonance), sweep: Float(sweep),
             wave: Int32(ModWave.allCases.firstIndex(of: wave)!),
             target: Int32(ModTarget.allCases.firstIndex(of: target)!),
-            depth: Float(depth), beats: Float(rate.beats))
+            depth: Float(depth), beats: Float(rate.beats), grid: syncMode == .grid ? 1 : 0)
     }
 }
 

@@ -3,7 +3,10 @@
 
 namespace rs {
 
-constexpr RSShape neutralShape{.5f,.5f,.5f,.5f, 0,.68f,.16f,.5f, 0,0,0,2};
+constexpr RSShape neutralShape{.5f,.5f,.5f,.5f, 0,.68f,.16f,.5f, 0,0,0,2,0};
+// Every supported division fits in 24 beats. Keep over four years of
+// distinct cycles at 180 BPM and fit the fastest cycle index in uint32_t.
+constexpr double gridPeriod = 24.0 * 16777216.0;
 
 // Per-note modulation and filters, adapted from the OP-XY Agent models.
 // Controls run at block rate (<=16 samples), independent of display cadence.
@@ -37,13 +40,43 @@ struct LayerShaper {
         }
     }
 
+    // Address a repeatable sample by cycle. A new note or a transport
+    // seek can enter halfway through a drift without replaying its history.
+    static float valueAt(uint32_t cycle) {
+        uint32_t x = cycle + 0x9e3779b9u;
+        x = (x ^ (x >> 16)) * 0x7feb352du;
+        x = (x ^ (x >> 15)) * 0x846ca68bu;
+        x ^= x >> 16;
+        return float(x >> 8) * (1.f / 8388608.f) - 1.f;
+    }
+    double cycles(double beat) const {
+        // Recover the exact triplet ratio from the float control.
+        return target.beats == 1.f / 3.f ? beat * 3 : beat / target.beats;
+    }
+    void sync(double beat) {
+        double position = cycles(beat);
+        double whole = std::floor(position);
+        phase = float(position - whole);
+        if (phase >= 1) {
+            phase = 0;
+            whole += 1;
+            if (whole >= cycles(gridPeriod)) whole = 0;
+        }
+        if (target.wave == 4 || target.wave == 5) {
+            const auto index = uint32_t(whole);
+            random = valueAt(index);
+            if (target.wave == 5) last = valueAt((index ? index : uint32_t(cycles(gridPeriod))) - 1);
+        }
+    }
+
     void prepare(const SineTable& sin, float noise, float rate, int n, float bpm, float transient,
-                 float pressure, float slide, float lean, bool first) {
+                 float pressure, float slide, float lean, bool first, double beat = 0) {
         const float seconds = n / rate;
         const float ease = 1 - std::exp(-seconds / .011f);
         if (first) random = noise;
         float lfo = 0;
         if (target.depth > 0) {
+            if (target.grid) sync(beat);
             const float u = phase;
             switch (target.wave) {
             case 0: lfo = sin(u); break;
@@ -57,8 +90,10 @@ struct LayerShaper {
             phase += seconds * bpm / (60 * target.beats);
             if (phase >= 1) {
                 phase -= 1;
-                last = random;
-                random = noise;
+                if (!target.grid) {
+                    last = random;
+                    random = noise;
+                }
             }
         }
         smooth = lerp(smooth,lfo * target.depth, first ? 1.f : std::min(1.f,2*ease));

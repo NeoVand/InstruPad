@@ -325,7 +325,7 @@ struct Voice {
 
     void render(float *l, float *r, int count, float rate, const SineTable& sin,
                 const RSControls& controls, float beat, bool stealing = false,
-                const std::vector<Sample>& bank = {}) {
+                const std::vector<Sample>& bank = {}, double grid = 0) {
         const float trim = part == RSChord ? controls.chords : part == RSDuet ? controls.duet : 1.f;
         float seconds = count / rate;
         float pitchFollow = 1 - std::exp(-seconds / .0024f);
@@ -369,7 +369,7 @@ struct Voice {
                             shaper.target.depth > 0 || shaper.gain != 1 || shaper.pan != 0;
         if (shaped)
             shaper.prepare(sin,shaper.target.depth > 0 ? noise() : 0.f,rate,count,controls.bpm,
-                           transient,current.force,current.slide,c.aftertouch,age==0);
+                           transient,current.force,current.slide,c.aftertouch,age==0,grid);
         float shade = clamp(.56f * current.slide + .22f * current.force
                           + .44f * controls.tone - .151f);
         float swirl = sin(driftPhase);

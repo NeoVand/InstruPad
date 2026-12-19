@@ -88,6 +88,9 @@ typedef struct RSShape {
     float cutoff, resonance, sweep;
     int32_t wave, target;
     float depth, beats;
+    // Zero retriggers the layer LFO on each strike. A nonzero value
+    // follows the shared musical grid, including across rests.
+    int32_t grid;
 } RSShape;
 // Independent pre-effects returns for the keyboard chords and Duet.
 typedef enum RSPart { RSLead, RSChord, RSDuet } RSPart;
@@ -123,6 +126,11 @@ void rsLevel(RSynth *s, int32_t id, float gain, float pan);
 void rsOff(RSynth *s, int32_t id);
 void rsPanic(RSynth *s);
 void rsSet(RSynth *s, RSControls controls);
+// Queue an absolute beat position. Advances at RSControls.bpm until
+// another position arrives. Panic returns the grid to beat zero.
+void rsGrid(RSynth *s, double beat);
+// Beat position at the end of the most recently rendered buffer.
+double rsGridBeat(RSynth *s);
 float rsPeak(RSynth *s);
 RSLights rsLights(RSynth *s);
 

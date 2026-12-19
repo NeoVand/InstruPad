@@ -146,6 +146,63 @@ void spentMallet() {
     rsDestroy(s);
 }
 
+void gridClock() {
+    auto *s = rsCreate(rate);
+    auto c = rsDefaults();
+    c.reverb = c.delay = c.drive = c.compression = c.vibrato = 0;
+    c.bpm = 120;
+    c.delaySeconds = .117f;
+    rsSet(s, c);
+    rsGrid(s, 12.125);
+    assert(rsGridBeat(s) == 0);
+    assert(render(s, rate/8).peak == 0);
+    assert(std::abs(rsGridBeat(s) - 12.375) < 1e-10);
+    c.bpm = 97.125f;
+    rsSet(s, c);
+    render(s, 127);
+    assert(std::abs(rsGridBeat(s) - (12.375 + 127.0*c.bpm/(60*rate))) < 1e-10);
+    const double far = 400000000.375;
+    rsGrid(s, far);
+    render(s, rate);
+    assert(std::abs(rsGridBeat(s) - (far + c.bpm/60.0)) < 1e-7);
+    c.bpm = 120;
+    rsSet(s, c);
+    rsGrid(s, -.125);
+    rsGrid(s, INFINITY);
+    render(s, rate/8);
+    assert(std::abs(rsGridBeat(s) - .125) < 1e-7);
+
+    // A pulse on pan: a fresh strike starts right, but the shared clock
+    // is in its left half. Edit the running note, then seek under it.
+    RSShape shape{.5f,.5f,.5f,.5f,0,.68f,.16f,.5f,2,1,1,1,0};
+    auto strike = [&] {
+        rsSynthOn(s, 24, 5, 60, .75f, .7f, .5f, .6f, 0, -1, shape, RSLead, false, {}, -1, 0);
+    };
+    rsGrid(s, .625);
+    strike();
+    auto local = render(s, rate/20);
+    assert(local.right > local.left * 20);
+    shape.grid = 1;
+    rsShape(s, 24, shape);
+    render(s, rate/20);
+    auto synced = render(s, rate/20);
+    assert(synced.left > synced.right * 20);
+    rsGrid(s, .125);
+    render(s, rate/20);
+    auto moved = render(s, rate/20);
+    assert(moved.right > moved.left * 20);
+
+    // Panic wins in queue order. Rests advance the grid before note-on.
+    rsGrid(s, .5);
+    rsPanic(s);
+    render(s, 3*rate/8);
+    assert(std::abs(rsGridBeat(s) - .75) < 1e-10);
+    strike();
+    auto late = render(s, rate/20);
+    assert(late.left > late.right * 20);
+    rsDestroy(s);
+}
+
 void stress() {
     auto *s = rsCreate(rate);
     auto c = rsDefaults();
@@ -210,7 +267,7 @@ void benchmark(int size, bool color, bool direct = false, bool editor = false) {
                     int id = 3*finger + layer;
                     float note = midi + (layer == 2 ? 12 : 0);
                     if (!t && editor) {
-                        RSShape shape{.4f,.3f,.62f,.57f,2,.53f,.43f,.64f,1,0,.32f,.75f};
+                        RSShape shape{.4f,.3f,.62f,.57f,2,.53f,.43f,.64f,1,0,.32f,.75f,0};
                         rsSynthOn(s,id,25+id%9,note,.75f,pressure,slide,.4f,0,-1,shape,RSLead,false,{},0,0);
                     } else if (!t) rsOn(s,id,direct ? 16 : patches[layer],note,.75f,pressure,slide,.4f,0);
                     else rsMove(s,id,note,pressure,slide);
@@ -255,6 +312,7 @@ int main() {
     sampler();
     testColor();
     spentMallet();
+    gridClock();
     stress();
     for (int n : {64,128}) {
         benchmark(n,false);
