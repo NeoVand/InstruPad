@@ -10,6 +10,7 @@ private enum TakeLayout {
 /// and the finished geometry so changing a level never scans the recording.
 struct TakeSummary {
     private(set) var lead: Hit?
+    private(set) var partner: FlowVoice?
     private(set) var hasDuet = false
     private(set) var role = ""
     private(set) var notes = Path(), backing = Path(), bars = Path()
@@ -31,6 +32,7 @@ struct TakeSummary {
             guard event.kind != .off else { continue }
             if hit.flowPart != nil {
                 hasDuet = true
+                if let voice = event.partner { partner = voice }
                 if hit.flowPart == .rhythm { rhythm = true }
             } else if !hasVoice {
                 // A chords-only stack can leave a silent touch in the take.
@@ -80,39 +82,31 @@ struct TakeSummary {
     }
 }
 
-struct TakeMixer: View {
+@MainActor struct TakeMixer: View {
     let s: Studio
     private var loop: Looper { s.loop }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var summaries = [TakeSummary]()
     @State private var revision: Int?
+    @State private var draft: DuetDraft?
+    @State private var inserted: Int?
+
+    init(s: Studio, draft: DuetDraft? = nil) {
+        self.s = s
+        _draft = State(initialValue: draft)
+    }
 
     var body: some View {
         VStack(spacing: 7) {
-            header
-            Groove()
-            if loop.count > 0 {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(summaries.indices, id: \.self) { i in
-                            if let revision, revision == loop.revision, loop.instruments.indices.contains(i) {
-                                TakeStrip(s: s, index: i, revision: revision, summary: summaries[i])
-                            }
-                        }
-                    }.overlay(alignment: .topLeading) { playhead }
+            if let draft {
+                DuetComposer(draft: draft) { added in
+                    inserted = added ? loop.count - 1 : nil
+                    self.draft = nil
                 }
-                .scrollDisabled(loop.count <= 5)
-                .frame(height: TakeLayout.row * CGFloat(min(5, loop.count)))
             } else {
-                Text("Record a take to start mixing.").foregroundStyle(Color.muted)
-                    .frame(height: TakeLayout.row)
+                strips
             }
-            Groove()
-            Label(loop.count > 5 ? "Scroll for more takes. Pin sounds to keep them through live changes."
-                  : "Pin a sound to keep it through live changes. Effects stay shared.", systemImage: "pin.fill")
-                .font(.system(size: 12, weight: .medium, design: .rounded))
-                .foregroundStyle(Color.muted).frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(width: 458).padding(.horizontal, 16).padding(.vertical, 12)
         .background(
@@ -124,8 +118,52 @@ struct TakeMixer: View {
         .foregroundStyle(Color.pearl).buttonStyle(.plain).consoleBank(.mixer)
         .environment(\.colorScheme, .dark)
         .onChange(of: loop.revision, initial: true) {
+            if revision != nil { draft = nil }
             summaries = loop.snapshot().map { TakeSummary($0, beats: loop.beats) }
             revision = loop.revision
+        }
+    }
+
+    @ViewBuilder private var strips: some View {
+        header
+        Groove()
+        if loop.count > 0 {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(summaries.indices, id: \.self) { i in
+                            if let revision, revision == loop.revision, loop.instruments.indices.contains(i) {
+                                TakeStrip(s: s, index: i, revision: revision, summary: summaries[i]).id(i)
+                            }
+                        }
+                    }.overlay(alignment: .topLeading) { playhead }
+                }
+                .scrollDisabled(loop.count <= 5)
+                .frame(height: TakeLayout.row * CGFloat(min(5, loop.count)))
+                .onChange(of: revision, initial: true) {
+                    if let inserted, revision == loop.revision {
+                        if loop.count > 5 { proxy.scrollTo(inserted, anchor: .bottom) }
+                        self.inserted = nil
+                    }
+                }
+            }
+        } else {
+            Text("Record a take to start mixing.").foregroundStyle(Color.muted)
+                .frame(height: TakeLayout.row)
+        }
+        Groove()
+        HStack(spacing: 6) {
+            Label(loop.count > 5 ? "Scroll for more takes. Pin to keep a sound."
+                  : "Pin to keep a sound through live changes.", systemImage: "pin.fill")
+                .font(.system(size: 12, weight: .medium, design: .rounded))
+                .foregroundStyle(Color.muted).lineLimit(1).minimumScaleFactor(0.84)
+            Spacer(minLength: 0)
+            Button { draft = DuetDraft(s) } label: {
+                Label("Add Duet", systemImage: "plus").fontWeight(.semibold)
+                    .padding(.horizontal, 12).frame(height: 26)
+            }.buttonStyle(HardwareKey(lit: true, subtle: true))
+                .help("Hear a partner play along with a recording and add it as a separate take")
+                .disabled(loop.playerTakes.isEmpty || loop.armed || loop.recording)
         }
     }
 
@@ -288,8 +326,13 @@ private struct TakeStrip: View {
             }
         } else {
             VStack(alignment: .leading, spacing: 4) {
-                Text(summary.role).fontWeight(.semibold)
-                Text("Recorded part").foregroundStyle(Color.muted).font(.system(size: 12))
+                if let partner = summary.partner {
+                    Label(partner.rawValue, systemImage: partner.symbol).fontWeight(.semibold)
+                } else {
+                    Text(summary.role).fontWeight(.semibold)
+                }
+                Text(summary.partner == nil ? "Recorded part" : summary.role)
+                    .foregroundStyle(Color.muted).font(.system(size: 12))
             }.padding(.leading, 9).help("Duet keeps its own instruments through sound changes")
         }
     }

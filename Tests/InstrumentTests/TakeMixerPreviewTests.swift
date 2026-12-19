@@ -28,7 +28,7 @@ import XCTest
     }
 
     /// PAD_PANEL_PREVIEW=1 swift test --filter TakeMixerPreviewTests
-    func testTakeMixerPreviews() throws {
+    func testTakeMixerPreviews() async throws {
         guard ProcessInfo.processInfo.environment["PAD_PANEL_PREVIEW"] == "1" else { return }
         _ = NSApplication.shared
         let name = "TakeMixerPreviewTests." + UUID().uuidString
@@ -59,6 +59,23 @@ import XCTest
         s.loop.pause()
         try capture(s, name: "takes", maxHeight: 300)
 
+        let composer = DuetDraft(s)
+        composer.settings.voice = .tines
+        composer.settings.style = .answer
+        composer.settings.response = .mirror
+        await composer.prepare()
+        XCTAssertTrue(composer.ready)
+        try capture(s, name: "takes-duet", maxHeight: 450, draft: composer)
+        let drums = DuetDraft(s)
+        drums.source = 0
+        drums.settings.voice = .percussion
+        drums.settings.style = .sway
+        await drums.prepare()
+        XCTAssertTrue(drums.ready)
+        try capture(s, name: "takes-rhythm", maxHeight: 450, draft: drums)
+        drums.close()
+        composer.close()
+
         var named = Scene.silk
         named.name = "Morning Light Across the Pacific"
         s.favorites = [named]
@@ -67,8 +84,85 @@ import XCTest
         try capture(s, name: "takes-long", maxHeight: 450)
     }
 
-    private func capture(_ s: Studio, name: String, maxHeight: CGFloat) throws {
+    /// Route events only into a private, offscreen window. This exercises
+    /// SwiftUI hit-testing and teardown without touching the system mouse.
+    func testMixerButtonsCompareCancelAndAddAPartner() async throws {
+        guard ProcessInfo.processInfo.environment["PAD_PANEL_PREVIEW"] == "1" else { return }
+        _ = NSApplication.shared
+        let name = "MixerButtons." + UUID().uuidString
+        let prefs = try XCTUnwrap(UserDefaults(suiteName: name))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        defer {
+            prefs.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let s = Studio(preferences: prefs, loopFile: folder.appendingPathComponent("current.loop"))
+        s.loop.onSave = {}
+        defer { s.panic() }
+        let lead = EnsembleStudy.score(voice: .drums, style: .sway, mix: 0.8, chords: true)
+            .filter { $0.hit.flowPart == nil }
+        s.loop.bars = 8
+        s.loop.load([lead], persist: false)
         let view = NSHostingView(rootView: TakeMixer(s: s).environment(s.lights).environment(ParameterFeedback()))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = view
+        window.alphaValue = 0.01
+        window.setFrameOrigin(NSPoint(x: -6000, y: -6000))
+        window.orderBack(nil)
+        func settle() async throws {
+            try await Task.sleep(for: .milliseconds(110))
+            window.setContentSize(view.fittingSize)
+            view.layoutSubtreeIfNeeded()
+        }
+        func tap(_ x: CGFloat, _ top: CGFloat) async throws {
+            let point = NSPoint(x: x, y: view.frame.height - top)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+                window.sendEvent(event)
+                try await Task.sleep(for: .milliseconds(32))
+            }
+            try await settle()
+        }
+        let monitor = s.loop.duetMonitor
+        func awaitPreview(replacing previous: UUID? = nil) async throws {
+            for _ in 0..<16 {
+                if let id = monitor.token, id != previous { return }
+                try await settle()
+            }
+            XCTFail("Duet did not install the expected preview")
+        }
+        try await settle()
+        try await tap(430, view.frame.height - 24)
+        try await awaitPreview()
+        XCTAssertGreaterThan(view.frame.height, 350)
+        try await tap(66, view.frame.height - 27) // compare
+        XCTAssertNil(monitor.token)
+        try await tap(66, view.frame.height - 27)
+        try await awaitPreview()
+        try await tap(28, 26) // back
+        XCTAssertNil(monitor.token)
+        XCTAssertEqual(s.loop.count, 1)
+        XCTAssertLessThan(view.frame.height, 220)
+        try await tap(430, view.frame.height - 24)
+        try await awaitPreview()
+        let initial = try XCTUnwrap(monitor.token)
+        try await tap(296, 157) // Percussion
+        try await awaitPreview(replacing: initial)
+        try await tap(415, view.frame.height - 27)
+        XCTAssertNil(monitor.token)
+        XCTAssertEqual(s.loop.count, 2)
+        XCTAssertEqual(s.loop.snapshot().last?.first?.partner, .percussion)
+        XCTAssertLessThan(view.frame.height, 270)
+        try capture(s, name: "takes-added", maxHeight: 270)
+    }
+
+    private func capture(_ s: Studio, name: String, maxHeight: CGFloat, draft: DuetDraft? = nil) throws {
+        let view = NSHostingView(rootView: TakeMixer(s: s, draft: draft).environment(s.lights).environment(ParameterFeedback()))
         let rect = CGRect(origin: .zero, size: view.fittingSize).integral
         XCTAssertEqual(rect.width, 490, accuracy: 1)
         XCTAssertLessThanOrEqual(rect.height, maxHeight)
