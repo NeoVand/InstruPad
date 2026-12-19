@@ -357,6 +357,10 @@ struct Guide: View {
                                 "Open or close the pressure curve. With the curve open, press 0 to restore Gentle."
                             ),
                             (
+                                "⌥C",
+                                "Fit your touch in Perform. Rest lightly, press gradually, hold and lift. Play with ← Original or → Fitted. ↓ retries, C cancels and ⌥C keeps the fit."
+                            ),
+                            (
                                 "Q   W",
                                 "In Perform, rest one finger lightly and tap Q. Press firmly and tap W. In Controls, these keys show calibration instructions."
                             ),

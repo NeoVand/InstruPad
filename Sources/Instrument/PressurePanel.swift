@@ -147,16 +147,23 @@ struct PressurePanel: View {
                 fader("Sensitivity", "[ ]", $s.pressureCurve.sensitivity)
             }
             Spacer(minLength: 3)
-            Text(
-                after != nil
-                    ? aftertouchTip
-                    : s.calibrationHint
-                        ?? (s.capturing
-                            ? "Rest one finger lightly and tap Q. Then press firmly and tap W."
-                            : "Drag across the curve to preview levels. Press Return to calibrate with Q and W.")
-            )
-            .font(.system(size: compact ? 11.5 : 12.5, weight: .regular))
-            .lineLimit(2, reservesSpace: true).foregroundStyle(sky)
+            HStack(spacing: 10) {
+                if after == nil {
+                    Button { s.pressureFitCommand() } label: {
+                        HStack(spacing: 5) {
+                            Text("Fit touch").fontWeight(.semibold)
+                            KeyMark("⌥C", size: 11)
+                        }.foregroundStyle(Color.moss)
+                            .padding(.horizontal, 9).frame(height: 27)
+                            .background(Color.moss.opacity(0.11), in: Capsule())
+                    }.fixedSize().help("Measure a light-to-firm press and compare the response    ⌥C")
+                }
+                Text(after != nil ? aftertouchTip : s.calibrationHint ?? (s.capturing
+                     ? "Or tap Q on a light touch, then W on a firm press."
+                     : "Drag to preview. In Perform, set light with Q and full with W."))
+                    .font(.system(size: compact ? 11.5 : 12.5))
+                    .lineLimit(2, reservesSpace: true).minimumScaleFactor(0.89).foregroundStyle(sky)
+            }
         }
     }
 

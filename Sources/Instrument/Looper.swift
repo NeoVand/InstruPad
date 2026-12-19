@@ -224,6 +224,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     @ObservationIgnored var onSave: () -> Void = {}
     @ObservationIgnored var onWillReplace: () -> Void = {}
     @ObservationIgnored var onMixChange: () -> Void = {}
+    @ObservationIgnored var onBeforeRecord: () -> Void = {}
     @ObservationIgnored var onArm: (Bool) -> Void = { _ in }
     @ObservationIgnored var onTransport: (FlowTransport) -> Void = { _ in }
     @ObservationIgnored var startTempo: () -> Int? = { nil }
@@ -243,6 +244,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
 
     func toggleRecord() {
         if armed || recording { onBeforeStop() }
+        else { onBeforeRecord() }
         // Start a new overdub from the downbeat, never halfway through a
         // paused bar. A blank or cancelled take keeps the redo stack.
         if paused { stop() }

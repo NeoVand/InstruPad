@@ -260,7 +260,7 @@ struct DynamicsPanel: View {
                 Button {
                     s.togglePressure()
                 } label: {
-                    PressureTrace(plot: PressurePlot(curve: s.pressureCurve), lights: s.lights)
+                    PressureTrace(plot: PressurePlot(curve: s.effectivePressureCurve), lights: s.lights)
                         .padding(.vertical, 10).padding(.horizontal, 5).frame(height: 82)
                         .brightness(highlightTrace ? 0.12 : 0)
                         .contentShape(Rectangle())
@@ -269,11 +269,11 @@ struct DynamicsPanel: View {
                     .help("Expand the pressure curve and calibrate   C")
                 VStack(alignment: .trailing, spacing: 9) {
                     Selector(
-                        name: "Pressure response", value: s.pressureCurve.name, glass: true,
-                        width: BankControl.width, trailing: true
+                        name: "Pressure response", value: s.pressureFit?.hearingFit == true ? "Fitted" : s.pressureCurve.name,
+                        glass: true, width: BankControl.width, trailing: true
                     ) {
                         ForEach(PressureCurve.presets, id: \.0) { name, preset in
-                            ChoiceRow(name, selected: s.pressureCurve == preset, curve: preset)
+                            ChoiceRow(name, selected: s.effectivePressureCurve == preset, curve: preset)
                             {
                                 s.pressureCurve = preset
                                 s.calibrationHint = nil
@@ -284,7 +284,7 @@ struct DynamicsPanel: View {
                         s.togglePressure()
                     } label: {
                         HStack(spacing: 5) {
-                            Text(s.showingPressure ? "Done" : "Calibrate")
+                            Text(s.pressureFit != nil ? "Cancel" : (s.showingPressure ? "Done" : "Calibrate"))
                             KeyMark("C", size: 11)
                         }
                         .font(.system(size: 13, weight: .medium))
@@ -296,11 +296,13 @@ struct DynamicsPanel: View {
             Spacer(minLength: 6)
             HStack(spacing: 0) {
                 MetalKnob(
-                    "Light", Binding(get: { s.pressureCurve.softPoint }, set: { s.pressureCurve.setLight($0) }), 0.38,
+                    "Light", Binding(get: { s.effectivePressureCurve.softPoint }, set: { s.pressureCurve.setLight($0) }), 0.38,
                     53)
-                MetalKnob("Sense", $s.pressureCurve.sensitivity, 0.50, 53, glass: true)
                 MetalKnob(
-                    "Full", Binding(get: { s.pressureCurve.fullPoint }, set: { s.pressureCurve.setFull($0) }), 0.96,
+                    "Sense", Binding(get: { s.effectivePressureCurve.sensitivity }, set: { s.pressureCurve.sensitivity = $0 }),
+                    0.50, 53, glass: true)
+                MetalKnob(
+                    "Full", Binding(get: { s.effectivePressureCurve.fullPoint }, set: { s.pressureCurve.setFull($0) }), 0.96,
                     53)
                 MetalKnob("Bloom", $s.neural.riseSeconds.normalized(0.4, 2.5), 0.9 / 2.1, 53) {
                     String(format: "%.1f s", 0.4 + 2.1 * $0)

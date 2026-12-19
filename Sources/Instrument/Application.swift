@@ -336,6 +336,17 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if !event.isARepeat { studio.focusSynth(i) }
             return true
         }
+        if down, modifiers == .option, code == 8 {
+            if !event.isARepeat { studio.pressureFitCommand() }
+            return true
+        }
+        if down, modifiers.isEmpty, studio.pressureFit?.phase == .comparing, [123, 124, 125].contains(code) {
+            if !event.isARepeat {
+                if code == 125 { studio.retryPressureFit() }
+                else { studio.comparePressureFit(code == 124) }
+            }
+            return true
+        }
         if down, modifiers == .option, code == 0 {
             if !event.isARepeat { studio.arp.enabled.toggle() }
             return true

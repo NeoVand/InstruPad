@@ -44,7 +44,10 @@ struct Deck: View {
                             if s.showingDuet {
                                 FlowPanel(s: s).fittingPanel(660, 190).background(Spill())
                             } else if s.showingPressure {
-                                PressurePanel(s: s).padding(.horizontal, 12).padding(.vertical, 5)
+                                Group {
+                                    if s.pressureFit != nil { PressureFitView(s: s) }
+                                    else { PressurePanel(s: s) }
+                                }.padding(.horizontal, 12).padding(.vertical, 5)
                                     .fittingPanel(740, 187).background(Spill())
                             } else if let i = s.visibleSynthSlot {
                                 SynthStrip(s: s, index: i).id(i)

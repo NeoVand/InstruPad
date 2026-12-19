@@ -126,6 +126,12 @@ final class VisualInspectionTests: XCTestCase {
                 s.showingPressure = true
                 s.editingAftertouch = ProcessInfo.processInfo.environment["PAD_PREVIEW_AFTERTOUCH"] == "1"
                 s.capturing = size.width > 990
+                if ProcessInfo.processInfo.environment["PAD_PREVIEW_FIT"] == "1" {
+                    s.capturing = true
+                    s.pressureFit = PressureFit(phase: .comparing, message: "Play a few notes and compare.",
+                        proposed: .init(light: 0.245, full: 0.7, sensitivity: 0.44), hearingFit: true,
+                        shared: !s.rawActive)
+                }
                 s.fullscreen = s.capturing
                 #if !APP_STORE
                 s.gestureStatus = s.capturing ? .active : .idle

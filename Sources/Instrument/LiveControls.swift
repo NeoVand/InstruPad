@@ -251,7 +251,10 @@ extension Studio {
     func handleLiveKey(_ code: UInt16, repeating: Bool) -> Bool {
         guard capturing else { return false }
         if code == 48 {
-            if !repeating { live.active.toggle() }
+            if !repeating {
+                cancelPressureFit()
+                live.active.toggle()
+            }
             return true
         }
         guard live.active else { return false }

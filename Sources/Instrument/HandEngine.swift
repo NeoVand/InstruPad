@@ -82,6 +82,15 @@ struct HandEngine {
     var serial = 1001
     var active: [Int: Hit] { voices.mapValues(\.hit) }
 
+    // Inspect the click-routed load *before* applying the playing curve.
+    // Held notes, arp gates and synthesized accompaniment are not fingers.
+    fileprivate var fitReading: PressureReading {
+        if voices.isEmpty { return .lift }
+        guard voices.count == 1, let (id, voice) = voices.first, let touch = voice.hit.touch
+        else { return .other }
+        return .one(id, touch.input)
+    }
+
     // Discover's short comparison phrase keeps its clock and contact history.
     mutating func changePreview(to scene: Scene, on ptr: OpaquePointer) {
         config.palette = scene.palette
@@ -329,12 +338,29 @@ final class HandPipeline: @unchecked Sendable {
         var isArp = false
         var arpStep: Int? = nil
         var arpScore = [Double]()
+        var pressureSample: PressureSample? = nil
     }
     private let q = DispatchQueue(label: "music.instrupad.gesture", qos: .userInteractive)
     private let output: Output
     private var engine = HandEngine()
     private var pending = [Change]()
     private var last = [PadFinger]()
+    private var measuring = false
+    // Establish a boundary on the same queue as real and stationary frames.
+    // A contact already down when measurement starts needs to lift first.
+    @discardableResult func measurePressure(_ enabled: Bool) -> Bool {
+        q.sync {
+            measuring = enabled
+            for i in pending.indices where pending[i].pressureSample != nil {
+                pending[i].pressureSample = nil
+            }
+            return !last.isEmpty
+        }
+    }
+    private var pressureSample: PressureSample? {
+        measuring ? PressureSample(at: processed, reading: engine.fitReading) : nil
+    }
+
     private var lastInput = 0.0, processed = 0.0
     private var clock: DispatchSourceTimer?
     private var duet = FlowEngine()
@@ -441,7 +467,7 @@ final class HandPipeline: @unchecked Sendable {
         let stamp = frame.first?.timestamp ?? 0
         processed = max(processed, stamp > 0 ? stamp : lastInput)
         let events = engine.frame(frame, at: processed, duet: motionBeat)
-        publish(events, at: start, contactsOnly: arp.settings.capturesPad)
+        publish(events, at: start, contactsOnly: arp.settings.capturesPad, pressureSample: pressureSample)
         if duet.settings.enabled {
             listen(at: start, repeating: events.contains(where: \.repeatAttack))
         }
@@ -493,8 +519,8 @@ final class HandPipeline: @unchecked Sendable {
             resting[i].velocityY = 0
         }
         processed = max(processed, now)
-        publish(engine.frame(resting, at: processed, duet: motionBeat), at: processed,
-                contactsOnly: arp.settings.capturesPad)
+        let events = engine.frame(resting, at: processed, duet: motionBeat)
+        publish(events, at: processed, contactsOnly: arp.settings.capturesPad, pressureSample: pressureSample)
         if duet.settings.enabled { listen(at: now) }
         followBeat(at: now, changed: keysChanged || arp.settings.capturesPad)
     }
@@ -725,10 +751,10 @@ final class HandPipeline: @unchecked Sendable {
     }
 
     private func publish(_ events: [BeatEvent], at time: Double, meter: FlowMeter? = nil,
-                         contactsOnly: Bool = false, isArp: Bool = false) {
+                         contactsOnly: Bool = false, isArp: Bool = false, pressureSample: PressureSample? = nil) {
         // A release between gates has no note off, but still clears the score.
         let clearArp = isArp && !arp.running && arpClock != nil
-        guard !events.isEmpty || engine.config.pedal || meter != nil || clearArp else { return }
+        guard !events.isEmpty || engine.config.pedal || meter != nil || clearArp || pressureSample != nil else { return }
         if let meter, layerBeat != meter.grid {
             layerBeat = meter.grid
             if let beat = layerBeat, transport.anchor == nil && !waitingForClock && !gridPrimed {
@@ -746,7 +772,7 @@ final class HandPipeline: @unchecked Sendable {
         let notify = pending.isEmpty
         pending.append(Change(time: time, events: events, meter: meter, contactsOnly: contactsOnly,
                               isArp: isArp, arpStep: isArp ? arp.playhead : nil,
-                              arpScore: isArp ? arp.score : []))
+                              arpScore: isArp ? arp.score : [], pressureSample: pressureSample))
         if notify { DispatchQueue.main.async { [weak self] in self?.drain() } }
     }
 

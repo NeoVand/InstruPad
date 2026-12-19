@@ -5,6 +5,7 @@ extension Studio {
     /// reaches for the mixer. The same shortcut opens the popover in Controls.
     func toggleTakeMixer() {
         guard loop.count > 0 else { return }
+        cancelPressureFit()
         if capturing {
             if live.active && live.section == .loop { live.active = false }
             else { live.focusTakes() }

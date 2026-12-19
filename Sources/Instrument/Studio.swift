@@ -117,7 +117,14 @@ enum InputID: Hashable {
         }
     }
     var echoBypassed = false { didSet { apply() } }
-    var pressureCurve = PressureCurve.gentle { didSet { configure() } }
+    var pressureFit: PressureFit?
+    @ObservationIgnored var measurement = PressureMeasurement()
+    var pressureCurve = PressureCurve.gentle {
+        didSet {
+            clearPressureFit()
+            configure()
+        }
+    }
     @ObservationIgnored private var hapticGuide = HapticGuide()
     var haptics = HapticMode.off { didSet { hapticGuide = HapticGuide() } }
     var showingKeys = false { didSet { if showingKeys { showingPressure = false; showingDuet = false } } }
@@ -134,6 +141,8 @@ enum InputID: Hashable {
                 showingDuet = false
                 showingKeys = false
                 if discovering { toggleDiscovery() }
+            } else {
+                cancelPressureFit()
             }
         }
     }
@@ -229,8 +238,10 @@ enum InputID: Hashable {
                 calibrationHint = nil
                 hapticGuide = HapticGuide()
             }
-            if !capturing { live.active = false }
-            else { showingTakeMixer = false }
+            if !capturing {
+                live.active = false
+                if oldValue { cancelPressureFit() }
+            } else { showingTakeMixer = false }
             pad?.isPlaying = capturing
             if oldValue && !capturing && flow.enabled && !flow.latch { player.cancelDuet() }
         }
@@ -283,6 +294,7 @@ enum InputID: Hashable {
         loop.onFirstReplay = { [weak self] duet, arp in
             self?.player.firstReplay(duetRecorded: duet, arpRecorded: arp)
         }
+        loop.onBeforeRecord = { [weak self] in self?.cancelPressureFit() }
         loop.onArm = { [weak self] armed in
             guard let self else { return }
             self.player.primeGrid(armed && !self.loop.playing && !self.loop.followsClock)
@@ -627,11 +639,13 @@ enum InputID: Hashable {
         loop.bpm = bpm
     }
     func togglePressure() {
+        if pressureFit != nil { return cancelPressureFit() }
         calibrationHint = nil
         showingPressure.toggle()
     }
 
     func pressureShortcut(light: Bool) {
+        cancelPressureFit()
         editingAftertouch = false
         showingPressure = true
         guard capturing else {
@@ -715,6 +729,7 @@ enum InputID: Hashable {
         rsPanic(ptr)
     }
     func release() {
+        if capturing { clearPressureFit() }
         hapticGuide = HapticGuide()
         live.active = false
         stopAudition()
@@ -844,11 +859,13 @@ enum InputID: Hashable {
             loop.record(event)
         }
     }
+    func refreshPressure() { configure() }
+
     private func configure(seed: Int? = nil, stop: Bool = false) {
         player.configure(
             HandConfig(
                 map: keymap, layers: scene.layers, settings: neural, free: bendFree, pedal: sustain && !arp.capturesPad,
-                pitchHeld: pitchHeld, splitOctaves: splitOctaves, pressureCurve: pressureCurve,
+                pitchHeld: pitchHeld, splitOctaves: splitOctaves, pressureCurve: effectivePressureCurve,
                 palette: scene.palette, blend: scene.blend),
             seed: seed, stop: stop)
     }
@@ -914,6 +931,9 @@ enum InputID: Hashable {
             return false
         }
         for (id, hit) in active { hits[id == HandPipeline.mouse ? .mouse : .finger(id)] = hit }
+        // A successful fit can reconfigure and drain the queue again. Finish
+        // recording this batch and updating the hand before changing the curve.
+        if pressureFit != nil && capturing { updatePressureFit(changes) }
     }
     func contact(_ key: InputID, x: Double, y: Double, pressure: Double) {
         guard key == .mouse else { return }
