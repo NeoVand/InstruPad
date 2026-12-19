@@ -91,6 +91,61 @@ final class MIDIClockTests: XCTestCase {
         XCTAssertEqual(next.position, 0)
     }
 
+    func testFollowingArmsUntilRemoteDownbeatWithOrWithoutExistingTakes() {
+        for overdub in [false, true] {
+            let s = Studio()
+            s.loop.onSave = {}
+            defer { s.panic() }
+            let key = PlayingKeys.notes[0]
+            if overdub {
+                s.loop.toggleRecord()
+                s.playKey(key, down: true)
+                s.playKey(key, down: false)
+                s.loop.stop()
+            }
+            let takeCount = overdub ? 1 : 0
+            s.midiClock.onFollow(true)
+            s.loop.toggleRecord()
+            s.playKey(key, down: true)
+            s.playKey(key, down: false)
+            s.loop.play()
+            XCTAssertTrue(s.loop.armed)
+            XCTAssertFalse(s.loop.playing)
+            XCTAssertFalse(s.loop.recording)
+            XCTAssertEqual(s.loop.count, takeCount)
+            let beat = ClockBeat(position: 0, time: ProcessInfo.processInfo.systemUptime, bpm: 120, seek: true)
+            s.midiClock.onBeat(beat)
+            XCTAssertTrue(s.loop.playing)
+            XCTAssertTrue(s.loop.recording)
+            XCTAssertFalse(s.loop.armed)
+            s.playKey(key, down: true)
+            s.playKey(key, down: false)
+            s.midiClock.onStop()
+            XCTAssertEqual(s.loop.count, takeCount + 1)
+            XCTAssertEqual(s.loop.snapshot().last?.map(\.kind), [.on, .off])
+            s.midiClock.onFollow(false)
+            s.loop.play()
+            XCTAssertTrue(s.loop.playing)
+        }
+    }
+
+    func testJitterAndTempoChangeDoNotSeek() {
+        var receiver = ClockFollower()
+        _ = receiver.accept(.start, at: 0, fallback: 96)
+        var last = ClockBeat(position: 0, time: 0, bpm: 0, seek: false)
+        for pulse in 0...96 {
+            let time = pulse < 48 ? Double(pulse) / 48 : 1 + Double(pulse - 48) / 36
+            let jitter = pulse.isMultiple(of: 2) ? 0.0003 : -0.0003
+            if case .beat(let beat) = receiver.accept(.tick, at: time + jitter, fallback: 96) {
+                XCTAssertEqual(beat.seek, pulse == 0)
+                if pulse == 48 { XCTAssertEqual(beat.bpm, 120, accuracy: 0.1) }
+                last = beat
+            }
+        }
+        XCTAssertEqual(last.bpm, 90, accuracy: 0.1)
+        XCTAssertEqual(last.position, 4)
+    }
+
     func testRepositionChasesOnlySustainedNotesAndLeavesLiveMelodyAlone() throws {
         let s = Studio()
         s.loop.onSave = {}

@@ -116,7 +116,7 @@ struct Footer: View {
                     ChoiceRow(s.scene.name == Scene.undertow.name ? "Load Undertow demo" : "Load La Jolla demo", symbol: "play.circle") {
                         s.demo()
                     }
-                    .disabled(loop.count > 0)
+                    .disabled(loop.count > 0 || loop.playing || loop.armed)
                     ChoiceRow("Load pressure & tremolo study", symbol: "waveform.path.ecg") { s.expressionStudy() }.disabled(
                         loop.count > 0 || loop.playing || loop.armed)
                     ChoiceRow("Clear loop…", symbol: "trash") { confirmClear = true }.disabled(loop.count == 0)

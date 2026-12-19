@@ -257,6 +257,7 @@ enum InputID: Hashable {
             player?.transportChanged(clock)
             midiClock?.changed(clock)
         }
+        midiClock.onFollow = { [weak loop] enabled in loop?.followsClock = enabled }
         midiClock.onBeat = { [weak self] beat in
             guard let self else { return }
             let prior = self.loop.bpm
@@ -795,13 +796,23 @@ enum InputID: Hashable {
         loop.play()
     }
     func demo() {
-        guard loop.count == 0 else { return }
+        // A first take isn't counted until it finishes. Loading a demo
+        // during that window would finalize the take and then replace it.
+        guard loop.count == 0, !loop.playing, !loop.armed else { return }
         loop.bars = 4
         loop.load([scene.name == Scene.undertow.name ? Bounce.undertow() : Bounce.demo])
         loop.play()
     }
     func playStop() {
-        if loop.playing { loop.stop() } else if loop.count == 0 && !loop.armed { demo() } else { loop.play() }
+        if loop.playing {
+            loop.stop()
+        } else if loop.followsClock {
+            notice = "Waiting for MIDI Start or Continue. Turn off Follow in MIDI clock to play locally."
+        } else if loop.count == 0 && !loop.armed && midiClock.route == .off {
+            demo()
+        } else {
+            loop.play()
+        }
     }
     func export() {
         guard loop.count > 0, !exporting else { return }

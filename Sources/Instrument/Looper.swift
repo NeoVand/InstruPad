@@ -136,10 +136,23 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     var playing = false
     var recording = false
     var armed = false
+    var followsClock = false {
+        didSet {
+            guard oldValue != followsClock else { return }
+            if followsClock && playing {
+                let pending = recording || armed
+                stop()
+                armed = pending
+            } else if !followsClock && !playing {
+                armed = false
+            }
+        }
+    }
     var count = 0
     var beats: Int { bars * 4 }
     var secondsPerBeat: Double { 60 / Double(bpm) }
-    private var now: Double { ProcessInfo.processInfo.systemUptime }
+    private let uptime: () -> Double
+    private var now: Double { uptime() }
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var anchor = 0.0
     @ObservationIgnored private var clockEdit = false
@@ -177,14 +190,17 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     var transport: FlowTransport { FlowTransport(bpm: bpm, anchor: playing ? anchor : nil) }
     var position: Double { playing ? current.truncatingRemainder(dividingBy: Double(beats)) : 0 }
 
-    init(ptr: OpaquePointer) { self.ptr = ptr }
+    init(ptr: OpaquePointer, uptime: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }) {
+        self.ptr = ptr
+        self.uptime = uptime
+    }
 
     func toggleRecord() {
         if recording {
             finish(at: position)
         } else if armed {
             armed = false
-        } else if playing || count == 0 {
+        } else if followsClock || playing || count == 0 {
             armed = true
         } else {
             recording = true
@@ -195,23 +211,26 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     func record(_ event: BeatEvent, at time: Double? = nil) {
         // A finger planted before arming can start a take on its next
         // pressure attack. Capture a complete voice at that moment.
+        // Unstamped keyboard events and timestamped sensor events must cross
+        // a pending wrap before the armed/recording decision, on the same clock.
+        let stamp = time ?? now
         let starts = event.repeatAttack && held[event.hit.id] == nil
-        if armed && !playing && event.hit.flowPart == nil && (event.kind == .on || starts) {
+        if armed && !playing && !followsClock && event.hit.flowPart == nil && (event.kind == .on || starts) {
             armed = false
             recording = true
-            play(at: time)
+            play(at: stamp)
         }
         // A voice on the downbeat may reach the recorder just before its
         // 3 ms UI timer. Put that voice on the correct side of the wrap.
-        if playing, recording || armed, let time,
-            time >= anchor + Double((cycle + 1) * beats) * secondsPerBeat
+        if playing, recording || armed,
+            stamp >= anchor + Double((cycle + 1) * beats) * secondsPerBeat
         {
             tick()
         }
         guard recording else { return }
         let beat = min(
             Double(beats) - 0.0001,
-            max(take.last?.beat ?? 0, ((time ?? now) - anchor) / secondsPerBeat - Double(cycle * beats)))
+            max(take.last?.beat ?? 0, (stamp - anchor) / secondsPerBeat - Double(cycle * beats)))
         if event.kind != .on && !starts && held[event.hit.id] == nil { return }
         held[event.hit.id] = event.kind == .off ? nil : event.hit
         var captured = event
@@ -221,7 +240,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     }
 
     func play(at time: Double? = nil) {
-        guard !playing else { return }
+        guard !playing && !followsClock else { return }
         start(at: time ?? now, beat: 0)
     }
 
@@ -231,7 +250,10 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         let seek = beat.seek || !playing
         if seek && playing {
             timer?.invalidate()
-            if recording { finish(at: position) }
+            if recording {
+                finish(at: position)
+                armed = true
+            }
             silence()
         }
         let tempo = Int(beat.bpm.rounded())

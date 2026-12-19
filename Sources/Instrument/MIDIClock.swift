@@ -23,28 +23,40 @@ enum ClockMessage: Equatable {
         let time: Double
     }
 
-    /// Let Core MIDI parse variable-length lists and UMPs. In particular, a
-    /// payload word inside a SysEx or a MIDI 2 note is never a clock tick.
+    /// Walk each packet's words directly. Core MIDI's visitor can omit
+    /// single-byte realtime messages. Skip complete multibyte UMPs so that
+    /// a payload word inside SysEx or a MIDI 2 note is never a clock tick.
     static func decode(_ list: UnsafePointer<MIDIEventList>) -> [Event] {
         var events = [Event]()
-        withUnsafeMutablePointer(to: &events) { storage in
-            MIDIEventListForEachEvent(list, { context, hostTime, ump in
-                guard let context, ump.type.rawValue == 1 else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let host = mach_absolute_time()
+        for packet in list.unsafeSequence() {
+            let stamp = packet.pointee.timeStamp
+            let time = stamp == 0 ? now : now + Double(Int64(bitPattern: stamp &- host)) * tickSeconds
+            let words = packet.words()
+            var i = 0
+            while i < words.count {
+                let word = words[i]
+                let type = Int(word >> 28)
+                i += size[type]
+                guard type == 1 else { continue }
                 let message: ClockMessage
-                switch ump.system.status.rawValue {
+                switch (word >> 16) & 0xff {
                 case 0xfa: message = .start
                 case 0xfb: message = .resume
                 case 0xfc, 0xff: message = .stop
                 case 0xf8: message = .tick
-                case 0xf2: message = .position(Int(ump.system.songPositionPointer))
-                default: return
+                case 0xf2: message = .position(Int((word >> 8) & 127 | (word & 127) << 7))
+                default: continue
                 }
-                let time = hostTime == 0 ? ProcessInfo.processInfo.systemUptime : Double(hostTime) * ClockMessage.tickSeconds
-                context.assumingMemoryBound(to: [ClockMessage.Event].self).pointee.append(.init(message: message, time: time))
-            }, storage)
+                events.append(Event(message: message, time: time))
+            }
         }
         return events
     }
+
+    // UMP message widths in words, indexed by the high nibble (0...F).
+    private static let size = [1, 1, 1, 2, 2, 4, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4]
 
     private static let tickSeconds: Double = {
         var timebase = mach_timebase_info_data_t()
@@ -185,6 +197,7 @@ enum ClockRoute: Equatable {
     private(set) var inputs = [ClockPort]()
     private(set) var outputs = [ClockPort]()
     @ObservationIgnored var onBeat: (ClockBeat) -> Void = { _ in }
+    @ObservationIgnored var onFollow: (Bool) -> Void = { _ in }
     @ObservationIgnored var onStop: () -> Void = {}
     @ObservationIgnored var onError: (String) -> Void = { _ in }
     @ObservationIgnored private var wire: ClockWire?
@@ -215,6 +228,8 @@ enum ClockRoute: Equatable {
 
     func select(_ next: ClockRoute, transport: FlowTransport) {
         guard next != route else { return }
+        let wasFollowing = route.follows
+        defer { if wasFollowing != route.follows { onFollow(route.follows) } }
         generation += 1
         wire?.finish()
         wire = nil
