@@ -36,6 +36,7 @@ enum InputID: Hashable {
             if !flow.enabled { flowTrace = FlowTrace() }
         }
     }
+    var showingTakeMixer = false
     var synthSlot: Int?
     var visibleSynthSlot: Int? { live.editingLayer ?? synthSlot }
     func focusSynth(_ index: Int) {
@@ -229,6 +230,7 @@ enum InputID: Hashable {
                 hapticGuide = HapticGuide()
             }
             if !capturing { live.active = false }
+            else { showingTakeMixer = false }
             pad?.isPlaying = capturing
             if oldValue && !capturing && flow.enabled && !flow.latch { player.cancelDuet() }
         }
@@ -974,6 +976,10 @@ enum InputID: Hashable {
     }
     func export() {
         guard loop.count > 0, canTransfer else { return }
+        guard loop.instruments.indices.contains(where: loop.isTakeAudible) else {
+            notice = "All takes are silent. Open the take mixer with ⌘T and turn up or unmute a take before exporting."
+            return
+        }
         capturing = false
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.wav]

@@ -31,7 +31,22 @@ struct Footer: View {
                 } choices: {
                     PerformanceChoices(s: s)
                 }
-                status
+                if loop.count > 0 {
+                    Button { s.toggleTakeMixer() } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "slider.horizontal.3").font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(loop.hasSolos ? Color.apricot : Color.moss)
+                            status
+                        }.padding(.horizontal, 6).frame(height: 26)
+                        .background((loop.hasSolos ? Color.apricot : .moss).opacity(0.09), in: Capsule())
+                        .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .help("Mix recorded takes    ⌘T")
+                        .accessibilityLabel("Take mixer")
+                        .accessibilityValue("\(loop.count) takes" + (loop.hasSolos ? ", solo active" : ""))
+                        .popover(isPresented: $s.showingTakeMixer) { TakeMixer(s: s) }
+                        .onDisappear { s.showingTakeMixer = false }
+                } else { status }
                 Button {
                     s.loop.undo()
                 } label: {
@@ -159,7 +174,7 @@ struct Footer: View {
                         Text("Paused  \(Int(loop.position)/4 + 1) . \(Int(loop.position)%4 + 1)")
                     } else if s.pitchHeld {
                         Label("Pitch held", systemImage: "lock.fill")
-                    } else if s.capturing {
+                    } else if s.capturing && loop.count == 0 {
                         #if APP_STORE
                         Text("Perform  ·  ↵  Controls")
                         #else
@@ -177,11 +192,14 @@ struct Footer: View {
                     } else if s.exporting {
                         Text("Exporting…")
                     } else if loop.count > 0 {
-                        Text("\(loop.count) take" + (loop.count == 1 ? "" : "s"))
+                        if loop.hasSolos { Text("Solo").foregroundStyle(Color.apricot) }
+                        else if !loop.instruments.indices.contains(where: loop.isTakeAudible) {
+                            Text("Muted").foregroundStyle(Color.apricot)
+                        } else { Text("\(loop.count) take" + (loop.count == 1 ? "" : "s")) }
                     } else {
                         Text("No takes").foregroundStyle(Color.muted)
                     }
-                }.font(.system(size: 12, weight: .medium, design: .rounded)).monospacedDigit().lineLimit(1)
+                }.font(.system(size: 12, weight: .medium, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.78)
             }
         }.frame(maxWidth: .infinity)
     }
@@ -192,6 +210,10 @@ struct PerformanceChoices: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
+            ChoiceRow("Mix recorded takes", symbol: "slider.horizontal.3", shortcut: "⌘T") {
+                // Allow the Loop menu to dismiss before presenting another popover.
+                DispatchQueue.main.async { s.toggleTakeMixer() }
+            }.disabled(s.loop.count == 0)
             ChoiceRow("Save Performance As…",
                       s.mayAudition ? "Editable takes and mix" : "Finish recording to save",
                       symbol: "doc.badge.plus", shortcut: "⌘S") { s.savePerformance() }.disabled(!s.canTransfer)

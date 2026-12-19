@@ -138,11 +138,12 @@ struct ParameterDisplay: View {
     private var liveReading: some View {
         let control = s.live.parameter
         let (text, amount) = control.read(s)
+        let title = s.live.section == .loop ? s.liveTakeTitle : s.live.section.rawValue
         return HStack(spacing: 8) {
             hint("Tab", "Done", true)
             Spacer(minLength: 3)
             KeyMark("−")
-            Label(s.live.section.rawValue, systemImage: s.live.section.symbol)
+            Label(title, systemImage: s.live.section.symbol)
                 .foregroundStyle(Color.moss).frame(width: 106)
             KeyMark("=")
             Spacer(minLength: 3)
@@ -159,7 +160,7 @@ struct ParameterDisplay: View {
             KeyMark("↑")
         }.font(.system(size: 14, weight: .semibold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.8)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Live, \(s.live.section.rawValue), \(control.macroTitle?(s) ?? control.name)")
+            .accessibilityLabel("Live, \(title), \(control.macroTitle?(s) ?? control.name)")
             .accessibilityValue(text)
     }
 

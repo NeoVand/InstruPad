@@ -207,6 +207,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         didSet { if oldValue != tremoloBypassed { revoice(map) } }
     }
     private(set) var hasSolos = false
+    private(set) var playerTakes: Set<Int> = []
     var score: [BeatEvent] {
         timeline.compactMap { isTakeAudible($0.track) ? resolve($0) : nil }
     }
@@ -686,6 +687,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             }
         }.sorted { $0.event.beat < $1.event.beat }
         edges.removeAll(keepingCapacity: true)
+        var players = Set<Int>()
         var sampledAt: [Int: Double] = [:]
         for i in timeline.indices {
             // A held live note can cross the loop boundary. Its recorded copy
@@ -696,6 +698,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             // A switch to a sampled instrument needs the interval since its
             // last sample start, even if the original layer was a synth.
             if event.kind == .on {
+                if hit.flowPart == nil { players.insert(timeline[i].track) }
                 sampledAt[hit.id] = hit.pitch
             } else if event.kind == .off {
                 sampledAt[hit.id] = nil
@@ -705,6 +708,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
                 if wide || hit.source?.mode == .snap { sampledAt[hit.id] = hit.pitch }
             }
         }
+        playerTakes = players
     }
     private func rebuild() {
         makeScore()

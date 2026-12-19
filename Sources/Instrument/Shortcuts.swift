@@ -101,9 +101,9 @@ struct ShortcutMap: View {
                     "Loop & Discover",
                     [
                         ("R", "Record / overdub"), ("P", "Play / pause"), ("M", "Metronome"),
-                        ("⌘Z", "Undo take"), ("⇧⌘Z", "Redo take"), ("⌘E", "Export WAV"),
+                        ("⌘Z", "Undo take"), ("⇧⌘Z", "Redo take"), ("⌘T", "Take mixer"), ("⌘E", "Export WAV"),
                         ("I  V", "Discover / listen"), ("− =", "Dislike / like"), ("⌥→", "Make new synth"),
-                        ("8   9", "Duet / next style"), ("0", "Next partner"), ("− =", "Fill in Duet"), ("`", "Latch Duet"),
+                        ("8 9 0", "Duet / style / voice"), ("− =", "Fill in Duet"), ("`", "Latch Duet"),
                     ])
                 column(
                     "App",

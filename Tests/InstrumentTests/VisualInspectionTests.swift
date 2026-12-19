@@ -56,6 +56,18 @@ final class VisualInspectionTests: XCTestCase {
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_LOOP"] == "1" {
             s.loop.load([Bounce.demo], persist: false)
         }
+        if ProcessInfo.processInfo.environment["PAD_PREVIEW_TAKES"] == "1" {
+            let score = EnsembleStudy.score(voice: .drums, style: .sway, mix: 0.8, chords: true)
+            s.loop.bars = 8
+            s.loop.load([score.filter { $0.hit.flowPart != nil },
+                         score.filter { $0.hit.flowPart == nil && $0.hit.input == .chords },
+                         score.filter { $0.hit.flowPart == nil && $0.hit.input == .pad }], persist: false)
+            s.loop.setTakeMix(TakeMix(level: 0.78, solo: true), at: 2)
+            s.capturing = true
+            s.fullscreen = true
+            s.toggleTakeMixer()
+            _ = s.handleLiveKey(124, repeating: false)
+        }
         var contacts = [
             PadFinger(id: 1, x: 0.26, y: 0.57, pressure: 0.45, area: 0.43, velocityY: 0.15, deepPress: 0.08),
             PadFinger(id: 2, x: 0.49, y: 0.29, pressure: 0.65, area: 0.42, velocityX: 0.12, deepPress: 0.08),

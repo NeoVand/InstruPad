@@ -251,6 +251,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         file.addItem(withTitle: "Swap with Previous Performance", action: #selector(swapPerformance), keyEquivalent: "").target = self
         file.addItem(withTitle: "Open Safety Copy…", action: #selector(openSafetyCopy), keyEquivalent: "").target = self
         file.addItem(.separator())
+        file.addItem(withTitle: "Mix Recorded Takes", action: #selector(takeMixer), keyEquivalent: "t").target = self
         file.addItem(withTitle: "Export loop as WAV…", action: #selector(export), keyEquivalent: "e").target = self
         file.addItem(.separator())
         file.addItem(withTitle: "Undo last take", action: #selector(undo), keyEquivalent: "z").target = self
@@ -278,6 +279,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(openPerformance), #selector(savePerformance): return available && studio.canTransfer
         case #selector(swapPerformance): return available && studio.canTransfer && studio.previousPerformance != nil
         case #selector(openSafetyCopy): return available && studio.canTransfer && studio.hasSafetyCopy
+        case #selector(takeMixer): return available && studio.loop.count > 0
         case #selector(export): return available && studio.loop.count > 0 && studio.canTransfer
         default: return true
         }
@@ -288,6 +290,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @MainActor @objc private func openSafetyCopy() { studio.openSafetyCopy() }
     @objc private func undo() { studio.loop.undo() }
     @objc private func redo() { studio.loop.redo() }
+    @objc private func takeMixer() { studio.toggleTakeMixer() }
     @objc private func export() { studio.export() }
     @objc private func keys() { studio.showingKeys.toggle() }
     @objc private func guide() { studio.showGuide() }

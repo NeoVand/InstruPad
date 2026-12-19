@@ -183,6 +183,7 @@ struct LiveControls {
             .dial("Spread", \.arp.spread), .dial("Glide", \.arp.glide),
         ]),
         (.layerA, Parameter.layer(0)), (.layerB, Parameter.layer(1)), (.layerC, Parameter.layer(2)),
+        (.loop, Parameter.takeParameters),
     ]
 
     var editingLayer: Int? {
@@ -200,6 +201,15 @@ struct LiveControls {
         guard let i = Self.groups.firstIndex(where: { $0.section == section }) else { return }
         index = i
         slot = macros ? Self.groups[i].controls.firstIndex { $0.macroTitle != nil } ?? 0 : 0
+        active = true
+    }
+
+    var takeCursor: Int?
+
+    mutating func focusTakes() {
+        guard let i = Self.groups.firstIndex(where: { $0.section == .loop }) else { return }
+        index = i
+        slot = 0
         active = true
     }
 
@@ -226,6 +236,7 @@ struct LiveControls {
         let count = group ? Self.groups.count : Self.groups[index].controls.count
         if group {
             index = (index + count + delta) % count
+            if section == .loop && studio?.loop.count == 0 { index = (index + count + delta) % count }
             slot = 0
         } else {
             for _ in 0..<count {
@@ -246,7 +257,7 @@ extension Studio {
         guard live.active else { return false }
         switch code {
         case 24, 27:
-            if !repeating { live.move(group: true, delta: code == 24 ? 1 : -1) }
+            if !repeating { live.move(group: true, delta: code == 24 ? 1 : -1, studio: self) }
         case 123, 124:
             if !repeating { live.move(group: false, delta: code == 124 ? 1 : -1, studio: self) }
         case 125, 126:
