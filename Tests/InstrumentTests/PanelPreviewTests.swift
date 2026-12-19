@@ -15,6 +15,12 @@ final class PanelPreviewTests: XCTestCase {
         s.select(try XCTUnwrap(SynthBank.scenes.first))
         try capture("library", SoundLibraryPanel(s: s), studio: s, size: CGSize(width: 548, height: 406))
 
+        s.loop.load([Bounce.demo])
+        try s.restorePerformance(PerformanceFile(s))
+        try capture("performances", PerformanceChoices(s: s).padding(10).background(Color.coast),
+                    studio: s, size: CGSize(width: 302, height: 318))
+        s.loop.load([])
+
         // A bank with nine recipes, a shorter bank, an edited resonant
         // filter with macro modulation and an unmodified legacy voice.
         let layerSize = CGSize(width: 556, height: 415)

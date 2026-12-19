@@ -24,6 +24,15 @@ Open the **graduation cap** or press **?**. Eleven illustrated lessons cover fir
 
 Play a short tap, hold the next note and press slowly through the first click. **Electric keys → Daybreak** starts with an upright hammer and adds electric tines and bow. **Bowed & breath → Sunbreak** lets you pluck a string over softer chord keys. **Drifting pads → Morning Glass** puts a celeste one octave up on the melody. All three use Rise, so you can control when the upper layers enter. For a subtle change, rest just past the first click before pressing any harder.
 
+### Save and reopen a performance
+
+1. Press **R** and play a phrase. When the pass ends, use **P** to pause and resume. Play or pause to try a different sound on the recording. Click the square to rewind before choosing an instrument for the next overdub.
+2. Press **⌘Z** to remove one take, or **⇧⌘Z** to bring it back with its mix. Finish or disarm recording first. Redo lasts until the next recorded take, a replacement loop or quitting.
+3. Press **⌘S** or click **Loop → Save Performance As…**. This creates an independent **.instrupad** file with the scale, tempo, original takes, mix, layer designs, pressure settings, arpeggiator and Duet. An empty performance saves just the setup. For audio you can play anywhere, export **⌘E** instead.
+4. Use **⌘O** to open a file. Review the sound, key, tempo and take count before confirming. Playback stays stopped. Audio hardware, MIDI routes, haptic cues and Discover ratings remain yours. **File → Swap with Previous Performance** switches back until you open another file or quit.
+
+InstruPad keeps autosaving your current session separately. Changes to your working session never update a saved file unless you save over it. Each file can hold up to 256 MB. Use **Restore recorded instruments** in the bars menu to undo sound changes across all loaded takes.
+
 ## Play Silk
 
 Choose **Silk**, turn **Duet** off and press **Return**. Try a short tap on the middle D in D major pentatonic. Brush two lanes right and let the F♯ ring. Each crossing in Guided mode plucks a new string. Stay in the lane and lean in or rock gently to bring a bow into the sound. Lighten your touch to hear the string ring out.
@@ -318,6 +327,7 @@ Gesture time covers the performance queue, neural prediction and synth submissio
 | P | Play, pause or resume. Click Stop to rewind. P stops when recording, armed during playback or following MIDI clock. With an empty local loop, P loads the Undertow study when selected or the La Jolla demo for other sounds. |
 | M | Toggle the metronome during playback and recording. |
 | ⌘Z / ⇧⌘Z | Undo or redo a take with its mix. Recording another take, clearing the loop or loading a different performance discards redo history. |
+| ⌘S / ⌘O | Save or reopen an editable performance. |
 | ⌘E | Export the loop as a 48 kHz, 24-bit stereo WAV. |
 | ⌘R / ⌘Q | Restart or quit InstruPad. |
 | / | Show or hide the playable keyboard map. |

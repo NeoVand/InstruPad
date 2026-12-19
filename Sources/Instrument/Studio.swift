@@ -872,8 +872,7 @@ enum InputID: Hashable {
         }
     }
     func export() {
-        guard loop.count > 0, !exporting else { return }
-        loop.stop()
+        guard loop.count > 0, canTransfer else { return }
         capturing = false
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.wav]

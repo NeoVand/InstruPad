@@ -409,6 +409,8 @@ struct Guide: View {
                             ("P", "Play, pause or resume. During recording or MIDI Follow, P stops. Click the square to rewind."),
                             ("M", "Toggle the metronome."),
                             ("⌘Z", "Undo the last take. Press ⇧⌘Z to restore it with its mix."),
+                            ("⌘S", "Save a performance with editable takes, mix and synths. Save an empty loop to keep just the setup."),
+                            ("⌘O", "Open a performance. Use File → Swap with Previous Performance to go back."),
                             ("⌘E", "Export the loop as a stereo WAV."),
                         ])
                     group(

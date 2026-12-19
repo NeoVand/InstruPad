@@ -221,6 +221,10 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         #endif
         app.addItem(withTitle: "Quit InstruPad", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let file = submenu("File")
+        file.addItem(withTitle: "Open Performance…", action: #selector(openPerformance), keyEquivalent: "o").target = self
+        file.addItem(withTitle: "Save Performance As…", action: #selector(savePerformance), keyEquivalent: "s").target = self
+        file.addItem(withTitle: "Swap with Previous Performance", action: #selector(swapPerformance), keyEquivalent: "").target = self
+        file.addItem(.separator())
         file.addItem(withTitle: "Export loop as WAV…", action: #selector(export), keyEquivalent: "e").target = self
         file.addItem(.separator())
         file.addItem(withTitle: "Undo last take", action: #selector(undo), keyEquivalent: "z").target = self
@@ -245,10 +249,15 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         switch item.action {
         case #selector(undo): return available && studio.loop.canUndo
         case #selector(redo): return available && studio.loop.canRedo
-        case #selector(export): return available && studio.loop.count > 0 && !studio.exporting
+        case #selector(openPerformance), #selector(savePerformance): return available && studio.canTransfer
+        case #selector(swapPerformance): return available && studio.canTransfer && studio.previousPerformance != nil
+        case #selector(export): return available && studio.loop.count > 0 && studio.canTransfer
         default: return true
         }
     }
+    @MainActor @objc private func openPerformance() { studio.openPerformance() }
+    @MainActor @objc private func savePerformance() { studio.savePerformance() }
+    @MainActor @objc private func swapPerformance() { studio.swapPerformance() }
     @objc private func undo() { studio.loop.undo() }
     @objc private func redo() { studio.loop.redo() }
     @objc private func export() { studio.export() }
@@ -270,8 +279,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     #else
     @MainActor @objc private func restart() {
         guard !restarting, window.attachedSheet == nil else { return }
-        guard !studio.exporting else {
-            studio.notice = "Wait for the WAV export to finish before restarting."
+        guard !studio.exporting, !studio.transferring else {
+            studio.notice = "Wait for the file operation to finish before restarting."
             return
         }
         guard let executable = Bundle.main.executableURL, Bundle.main.bundleURL.pathExtension == "app" else {

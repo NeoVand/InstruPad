@@ -55,6 +55,8 @@ struct ChoiceRow: View {
     let symbol: String?
     let steps: [Int]?
     let curve: PressureCurve?
+    let shortcut: String?
+    let compact: Bool
     let action: () -> Void
     @Environment(\.bank) private var bank
     @Environment(\.dismiss) private var dismiss
@@ -63,7 +65,8 @@ struct ChoiceRow: View {
 
     init(
         _ title: String, _ detail: String? = nil, selected: Bool = false, symbol: String? = nil,
-        steps: [Int]? = nil, curve: PressureCurve? = nil, action: @escaping () -> Void
+        steps: [Int]? = nil, curve: PressureCurve? = nil, shortcut: String? = nil, compact: Bool = false,
+        action: @escaping () -> Void
     ) {
         self.title = title
         self.detail = detail
@@ -71,6 +74,8 @@ struct ChoiceRow: View {
         self.symbol = symbol
         self.steps = steps
         self.curve = curve
+        self.shortcut = shortcut
+        self.compact = compact
         self.action = action
     }
 
@@ -91,6 +96,7 @@ struct ChoiceRow: View {
                     }
                 }.fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
+                if let shortcut { KeyMark(shortcut, size: 11) }
                 if let curve {
                     Canvas { ctx, size in
                         var line = Path()
@@ -113,7 +119,7 @@ struct ChoiceRow: View {
                 }
                 Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold))
                     .opacity(selected ? 1 : 0)
-            }.padding(.vertical, 7).padding(.horizontal, 11)
+            }.padding(.vertical, compact ? 4 : 7).padding(.horizontal, 11)
                 .foregroundStyle(selected ? bank.light : Color.pearl)
                 .background(
                     selected ? bank.light.opacity(hovering ? 0.20 : 0.115) : hovering ? Color.keySurface : .clear,

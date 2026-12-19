@@ -5,6 +5,7 @@ dist/
 __pycache__/
 *.py[cod]
 *.loop
+*.instrupad
 .env
 .env.*
 *.xcuserstate

@@ -87,6 +87,7 @@ struct ShortcutMap: View {
                         ("U", "Load Undertow"), ("N", "Neural on / off"), ("T", "Cycle profile"),
                         ("E", "LFO destination"), ("V", "Hand / Hold / Sync"), ("Z X", "Octave down / up"), ("↓ ↑", "Volume down / up"),
                         ("O", "Layer mode"), (",  .", "Tremolo / echo"), ("⌥↓ ↑", "Chord volume"),
+                        ("⌘S", "Save performance"), ("⌘O", "Open performance"),
                     ])
                 column(
                     "Touch",

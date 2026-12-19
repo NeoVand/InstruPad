@@ -22,7 +22,15 @@ struct Footer: View {
             }
             Spacer(minLength: 10)
             HStack(spacing: 8) {
-                SectionTitle(.loop)
+                PanelPicker(name: "Performances and takes", value: s.scene.name) {
+                    HStack(spacing: 5) {
+                        SectionTitle(.loop)
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Color.muted)
+                    }.frame(height: 28)
+                } choices: {
+                    PerformanceChoices(s: s)
+                }
                 status
                 Button {
                     s.loop.undo()
@@ -41,7 +49,7 @@ struct Footer: View {
                         KeyMark("⌘E", size: 11)
                     }
                 }
-                .disabled(loop.count == 0 || s.exporting).help("Export loop as WAV")
+                .disabled(loop.count == 0 || !s.canTransfer).help("Export loop as WAV")
             }.frame(height: 28)
             if loop.count > 0 || loop.armed || loop.playing || loop.paused {
                 LoopMap(loop: loop, keymap: s.keymap, revision: loop.revision).equatable()
@@ -119,16 +127,16 @@ struct Footer: View {
                             loop.restoreInstruments()
                         }
                     }
-                    ChoiceRow("Undo last take    ⌘Z", symbol: "arrow.uturn.backward") { loop.undo() }.disabled(!loop.canUndo)
-                    ChoiceRow("Redo take    ⇧⌘Z", symbol: "arrow.uturn.forward") { loop.redo() }.disabled(!loop.canRedo)
-                    ChoiceRow("Export WAV…", symbol: "square.and.arrow.up") { s.export() }.disabled(loop.count == 0 || s.exporting)
+                    ChoiceRow("Undo last take", symbol: "arrow.uturn.backward", shortcut: "⌘Z") { loop.undo() }.disabled(!loop.canUndo)
+                    ChoiceRow("Redo take", symbol: "arrow.uturn.forward", shortcut: "⇧⌘Z") { loop.redo() }.disabled(!loop.canRedo)
+                    ChoiceRow("Export WAV…", symbol: "square.and.arrow.up") { s.export() }.disabled(loop.count == 0 || !s.canTransfer)
                     ChoiceRow(s.scene.name == Scene.undertow.name ? "Load Undertow demo" : "Load La Jolla demo", symbol: "play.circle") {
                         s.demo()
                     }
                     .disabled(loop.count > 0 || loop.playing || loop.armed)
                     ChoiceRow("Load pressure & tremolo study", symbol: "waveform.path.ecg") { s.expressionStudy() }.disabled(
                         loop.count > 0 || loop.playing || loop.armed)
-                    ChoiceRow("Clear loop…", symbol: "trash") { confirmClear = true }.disabled(loop.count == 0)
+                    ChoiceRow("Clear loop…", symbol: "trash") { confirmClear = true }.disabled(!loop.canUndo)
                 }
             }
         }
@@ -164,6 +172,8 @@ struct Footer: View {
                             }
                         }
                         #endif
+                    } else if s.transferring {
+                        Text("File…")
                     } else if s.exporting {
                         Text("Exporting…")
                     } else if loop.count > 0 {
@@ -174,6 +184,35 @@ struct Footer: View {
                 }.font(.system(size: 12, weight: .medium, design: .rounded)).monospacedDigit().lineLimit(1)
             }
         }.frame(maxWidth: .infinity)
+    }
+}
+
+struct PerformanceChoices: View {
+    let s: Studio
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ChoiceRow("Save Performance As…",
+                      s.mayAudition ? "Editable takes and mix" : "Finish recording to save",
+                      symbol: "doc.badge.plus", shortcut: "⌘S") { s.savePerformance() }.disabled(!s.canTransfer)
+            ChoiceRow("Open Performance…", "Choose a .instrupad file",
+                      symbol: "folder", shortcut: "⌘O") { s.openPerformance() }.disabled(!s.canTransfer)
+            if let previous = s.previousPerformance {
+                ChoiceRow("Swap with previous", previous.scene.name, symbol: "arrow.left.arrow.right") {
+                    s.swapPerformance()
+                }.disabled(!s.canTransfer)
+            }
+            ChoiceRow("Export WAV…", "24-bit stereo audio", symbol: "square.and.arrow.up", shortcut: "⌘E") {
+                s.export()
+            }.disabled(!s.canTransfer || s.loop.count == 0)
+            Divider()
+            ChoiceRow("Undo last take", symbol: "arrow.uturn.backward", shortcut: "⌘Z") {
+                s.loop.undo()
+            }.disabled(!s.loop.canUndo)
+            ChoiceRow("Redo take", symbol: "arrow.uturn.forward", shortcut: "⇧⌘Z") {
+                s.loop.redo()
+            }.disabled(!s.loop.canRedo)
+        }
     }
 }
 

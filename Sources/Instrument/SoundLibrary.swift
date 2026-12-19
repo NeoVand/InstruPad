@@ -115,7 +115,7 @@ struct SoundLibraryPanel: View {
                         ForEach(bank.indices, id: \.self) { i in
                             let sound = bank[i]
                             ChoiceRow(sound.name, sound.layers.filter(\.enabled).map(\.name).joined(separator: " · "),
-                                      selected: s.scene == sound) { s.select(sound) }
+                                      selected: s.scene == sound, compact: bank.count >= 7) { s.select(sound) }
                         }
                     }.frame(maxWidth: .infinity, alignment: .topLeading)
                 }.id(group).lineLimit(1)

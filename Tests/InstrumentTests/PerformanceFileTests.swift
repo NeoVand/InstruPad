@@ -1,4 +1,5 @@
 import XCTest
+import UniformTypeIdentifiers
 @testable import Instrument
 
 @MainActor final class PerformanceFileTests: XCTestCase {
@@ -11,6 +12,50 @@ import XCTest
 
     private func temporary(_ ext: String) -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
+    }
+
+    func testDirectAndStoreBuildsDeclareTheSamePerformanceType() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        for path in ["Assets/Info.plist", "Tools/Distribution/StoreInfo.plist"] {
+            let data = try Data(contentsOf: root.appendingPathComponent(path))
+            let plist = try PropertyListSerialization.propertyList(from: data, format: nil)
+            let info = try XCTUnwrap(plist as? [String: Any])
+            let exports = try XCTUnwrap(info["UTExportedTypeDeclarations"] as? [[String: Any]])
+            let entry = try XCTUnwrap(exports.first { $0["UTTypeIdentifier"] as? String == UTType.performance.identifier })
+            let tags = try XCTUnwrap(entry["UTTypeTagSpecification"] as? [String: [String]])
+            XCTAssertEqual(tags["public.filename-extension"], [PerformanceFile.pathExtension])
+            XCTAssertEqual(entry["UTTypeConformsTo"] as? [String], [UTType.json.identifier])
+        }
+    }
+
+    func testDeferredSaveFreezesTheSelectedPassAndCanSwapBack() async throws {
+        let s = makeStudio()
+        XCTAssertTrue(s.canTransfer)
+        s.scene = .silk
+        s.loop.load([Bounce.undertow()])
+        let snapshot = try PerformanceFile(s)
+        let file = temporary("instrupad")
+        defer { try? FileManager.default.removeItem(at: file) }
+        s.scene = .seaGlass
+        s.loop.load([])
+        try await s.writePerformance(snapshot, to: file)
+        let opened = try PerformanceFile.read(from: file)
+        XCTAssertEqual(opened.scene, .silk)
+        XCTAssertEqual(opened.takes.count, 1)
+        XCTAssertEqual(s.scene, .seaGlass)
+        try s.restorePerformance(opened)
+        s.loop.toggleRecord()
+        XCTAssertFalse(s.canTransfer)
+        s.swapPerformance()
+        XCTAssertEqual(s.loop.count, 1)
+        s.loop.stop()
+        s.swapPerformance()
+        XCTAssertEqual(s.scene, .seaGlass)
+        XCTAssertEqual(s.loop.count, 0)
+        s.swapPerformance()
+        XCTAssertEqual(s.scene, .silk)
+        XCTAssertEqual(s.loop.count, 1)
     }
 
     func testEveryFactorySetupSavesAndDecodesWithoutRecording() throws {
