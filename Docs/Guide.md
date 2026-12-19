@@ -37,9 +37,20 @@ Press **? → Songs** with the loop paused and recording disarmed. Choose **Back
 All six songs come with the app. **Listen** renders one pass locally, using your master volume, without changing your loop or sending MIDI. Try the slow bend in **Foam Lines**, a quick brush in **Skip Stone**, the answering phrases in **Second Tide**, an arpeggio in **Moon Pool** or the two registers in **Harbor Lights**. In the Second Tide backing, you get the first bar to yourself.
 
 1. Press **⌘S** before opening the guide if you want a separate copy of your current work. Choose **Backing → Open copy…** and confirm to replace the setup and takes. You keep your volume and pressure calibration.
-2. Press **P**, then **Return**. If you follow MIDI clock, start playback from that device instead. In Backshore, try **K** on beat one, **L** halfway to beat two and the next key on beat two. Wait for the reply.
+2. Press **Return**, then **P**. Play when each mint drop lands. If you follow MIDI clock, start playback from that device instead. In Backshore, try **K** on beat one, **L** halfway to beat two and the next key on beat two. Wait for the reply.
 3. In Controls, press **⌘T** and unmute the lead to hear the original again. When a recording contains chords and melody on the same take, **Backing** keeps the chords playing and adds the muted melody on its own strip. Recorded partners stay in the mix. Live Duet starts off in Backing.
 4. Choose **File → Swap with Previous Performance** before opening another performance or quitting to get your previous setup and takes back. You can swap again to return to your arrangement.
+
+### Follow a part on the pad
+
+![Moon Pool with the guide on the upper half of the trackpad. The held F♯ is lit, and the next two notes descend to the left.](Images/pad-guide.jpg)
+
+Choose **Backing** in Songs to get the guide automatically when you open the copy. For your own music, open the **⌘T** mixer and choose a touch take from the menu beside **Pad guide**. **Mute** it to leave space for yourself or keep it audible to play together. **⌥G** switches the lights off and on even in Perform. The guide lasts for this session.
+
+- The drop travels for one beat. Touch that lane as it meets the line, then hold it while the line glows. A stronger glow means the original player leaned in. A bend stays on its starting lane.
+- With octave split, follow the half where the drop appears. In Moon Pool, the tune starts in the upper half after the arpeggio begins.
+- Pause with **P** to study a shape, then resume. A new tempo or MIDI seek moves the cues with the music. **Reduce Motion** replaces the falling drop with a stationary mark that brightens as the beat approaches.
+- Only the notes you play enter the new take. Guide lights have no sound, MIDI or haptic output.
 
 ### Play Moon Pool
 
@@ -472,6 +483,7 @@ Gesture time covers the performance queue, neural prediction and synth submissio
 | P | Play, pause or resume. Click Stop to rewind. P stops when recording, armed during playback or following MIDI clock. With an empty local loop, P loads the Undertow study when selected or the La Jolla demo for other sounds. |
 | M | Toggle the metronome during playback and recording. |
 | ⌘Z / ⇧⌘Z | Undo or redo a take with its mix. Recording another take, clearing the loop or loading a different performance discards redo history. |
+| ⌥G | Show or hide the pad guide for a recorded touch part. |
 | ⌘T | Mix takes. In Perform, adjust a take without giving up the pad. |
 | ⌘S / ⌘O | Save or reopen an editable performance. |
 | ⌘E | Export the loop as a 48 kHz, 24-bit stereo WAV. |

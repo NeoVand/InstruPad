@@ -14,7 +14,7 @@ InstruPad is a native macOS instrument for an Apple trackpad and the Mac typing 
 
 ## Inside the 3.5 preview
 
-**Play along with a band.** Press **? → Songs → Backshore → Listen**. The mint notes show your part. Switch to **Backing**, click **Listen** again and follow the keys as the band leaves room for you. To play it yourself, choose **Open copy…**, confirm, then press **P** and **Return**. [Try all six songs](Docs/Guide.md#take-the-melody)
+**Play along with a band.** Press **? → Songs → Backshore → Listen**. The mint notes show your part. Switch to **Backing**, click **Listen** again and follow the keys as the band leaves room for you. To play it yourself, choose **Open copy…**, confirm, then press **Return** and **P**. Play when each mint drop meets its line. **⌥G** hides the cues. [Try all six songs](Docs/Guide.md#take-the-melody)
 
 **Start with a note that fits your hand.** Press **? → Trackpad**, drag to choose your first note and click **Listen**. Follow a slide on Silk as both clicks add harmony. In Perform, press **⌥C**, make one slow swell and lift. Play with **←** and **→** to compare your original and fitted curves. **⌥C** keeps the fit. **C** cancels. [Watch the same phrase on both curves · 20 seconds](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/SilkPressure.mp4) · [Tune your touch](Docs/Guide.md#tune-your-touch)
 
