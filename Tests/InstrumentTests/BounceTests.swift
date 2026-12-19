@@ -6,7 +6,7 @@ import XCTest
 final class BounceTests: XCTestCase {
     func testBundledAcousticPatchesLoad() {
         let synth = Synth(rate: 48_000)
-        XCTAssertEqual(synth.instruments, [12, 13, 14, 15])
+        XCTAssertEqual(synth.instruments, [12, 13, 14, 15, 17])
     }
 
     func testDemoHasBalancedGesturesAndUsesAcousticExpression() {

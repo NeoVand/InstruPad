@@ -3,6 +3,111 @@ import XCTest
 @testable import Instrument
 
 final class DiscoverTests: XCTestCase {
+    /// PAD_BENCH=1 swift test -c release --filter DiscoverTests.testDiscoveryBench
+    /// The timbre survey is a cold-start job. Measure only the interactive
+    /// work after it's ready, keeping app preferences and the audio device out.
+    func testDiscoveryBench() throws {
+        guard ProcessInfo.processInfo.environment["PAD_BENCH"] == "1" else { return }
+        let bank = TimbreBank.build(useMetal: false)
+        var generator = Discovery(seed: 64)
+        let examples = (0..<256).map { _ in generator.next(bank: bank) }
+        func now() -> Double { ProcessInfo.processInfo.systemUptime * 1_000 }
+        func summary(_ samples: [Double]) -> String {
+            let sorted = samples.sorted()
+            return String(format: "%.3f / %.3f", sorted[sorted.count / 2], sorted[sorted.count - 1])
+        }
+        for size in [12, 256] {
+            var model = Discovery(seed: 91)
+            for i in 0..<size { model.rate(examples[i], liked: i.isMultiple(of: 3)) }
+            for _ in 0..<12 { _ = model.next(bank: bank) }
+            var training = [Double]()
+            var creation = [Double]()
+            var encoding = [Double]()
+            for i in 0..<41 {
+                let example = examples[(i * 11) % size]
+                let vote = try XCTUnwrap(model.rating(example))
+                let start = now()
+                model.rate(example, liked: !vote)
+                let fitted = now()
+                let scene = model.next(bank: bank)
+                let made = now()
+                let data = try JSONEncoder().encode(model)
+                let encoded = now()
+                training.append(fitted - start)
+                creation.append(made - fitted)
+                encoding.append(encoded - made)
+                XCTAssertFalse(data.isEmpty)
+                XCTAssertEqual(model.rating(example), !vote)
+                XCTAssertEqual(model.latestDraw?.ratings, size)
+                XCTAssertEqual(model.recent.first, scene)
+            }
+            print("Discover \(size) ratings · median / max ms · refit \(summary(training)) · "
+                  + "make \(summary(creation)) · JSON encode \(summary(encoding))")
+        }
+    }
+
+    func testOldRatingsRefitOnFirstDrawAndReceiptSurvivesRelaunch() throws {
+        var model = Discovery(seed: 4)
+        model.rate(.seaGlass, liked: true)
+        model.rate(.undertow, liked: false)
+        for _ in 0..<4 { _ = model.next() }
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(model)) as? [String: Any])
+        legacy.removeValue(forKey: "latestDraw")
+        legacy["weights"] = [0.01, 0.02]
+        var restored = try JSONDecoder().decode(Discovery.self, from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertNil(restored.latestDraw)
+        XCTAssertEqual(restored.next(), model.next())
+        XCTAssertEqual(restored.made, 5)
+        XCTAssertEqual(restored.latestDraw?.exploring, true)
+        XCTAssertNil(restored.latestDraw?.inspiration)
+        restored.unrate(.undertow)
+        let resumed = try JSONDecoder().decode(Discovery.self, from: JSONEncoder().encode(restored))
+        XCTAssertEqual(resumed.count, 1)
+        XCTAssertEqual(resumed.likes, 1)
+        XCTAssertEqual(resumed.latestDraw?.ratings, 2)
+    }
+
+    func testLearnsPreferredPairsEvenWithIdenticalIndividualVoteTotals() {
+        var model = Discovery(seed: 21)
+        func scene(_ lead: Int, _ support: Int) -> Scene {
+            Scene(name: "Pair", layers: [Layer(lead, 0.65), Layer(support, 0.49), Layer(3, 0.1, route: .keys)])
+        }
+        // Each sound alone receives one like and one dislike. Only the
+        // specific combinations predict the vote.
+        model.rate(scene(0, 14), liked: true)
+        model.rate(scene(0, 16), liked: false)
+        model.rate(scene(6, 14), liked: false)
+        model.rate(scene(6, 16), liked: true)
+        XCTAssertGreaterThan(model.preference(for: scene(0, 14)), model.preference(for: scene(0, 16)) + 0.2)
+        XCTAssertGreaterThan(model.preference(for: scene(6, 16)), model.preference(for: scene(6, 14)) + 0.2)
+        // A different lead in the same instrument family benefits too.
+        XCTAssertGreaterThan(model.preference(for: scene(1, 14)), model.preference(for: scene(1, 16)) + 0.2)
+    }
+
+    func testVotesChangePressureBlendsWithoutLosingExplorationOrSustain() {
+        var morph = Discovery(seed: 73)
+        var rise = morph
+        for mode in [LayerBlend.morph, .rise] {
+            var scene = Scene.seaGlass
+            scene.layerMode = mode
+            morph.rate(scene, liked: mode == .morph)
+            rise.rate(scene, liked: mode == .rise)
+        }
+        var morphCount = 0
+        var otherCount = 0
+        for _ in 0..<50 {
+            let selection = morph.next()
+            if selection.layerMode == .morph {
+                morphCount += 1
+                let pair = selection.layers.filter { $0.route.allows(.pad) }
+                XCTAssertEqual(pair.count, 2)
+                XCTAssertTrue(pair.allSatisfy { !Layer.struck.contains($0.patch) && $0.gain > 0.5 })
+            }
+            if rise.next().layerMode == .morph { otherCount += 1 }
+        }
+        XCTAssertGreaterThan(morphCount, otherCount + 15)
+    }
+
     func testRevisedFeedbackAndPersistedGenerator() throws {
         var a = Discovery(seed: 97)
         let scene = a.next()

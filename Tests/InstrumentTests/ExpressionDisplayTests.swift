@@ -71,7 +71,6 @@ final class ExpressionDisplayTests: XCTestCase {
         var engine = HandEngine()
         let rect = CGRect(x: 0, y: 0, width: 736, height: 194)
         let panel = ExpressionBank(s: s)
-            .background(NeuralCurrent(enabled: true))
             .consoleBank(.neural)
             .background(Chassis())
             .foregroundStyle(Color.pearl)

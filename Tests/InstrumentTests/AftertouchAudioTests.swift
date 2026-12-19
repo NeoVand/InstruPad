@@ -46,7 +46,7 @@ final class AftertouchAudioTests: XCTestCase {
         func held(_ patch: Int, lean: Float?) throws -> [Float] {
             let synth = try XCTUnwrap(rsCreate(48_000))
             defer { rsDestroy(synth) }
-            if (12...15).contains(patch) {
+            if Acoustic.instruments.contains(patch) {
                 XCTAssertTrue(Acoustic.load(into: synth).contains(patch))
             }
             dry(synth)
@@ -60,7 +60,7 @@ final class AftertouchAudioTests: XCTestCase {
             let audio = render(synth, 6_000)
             return audio.left + audio.right
         }
-        for patch in 0...16 {
+        for patch in Scene.patches.indices {
             let before = try held(patch, lean: nil)
             let pressed = try held(patch, lean: 1)
             XCTAssertGreaterThan(distance(before, pressed), 0.025, "Patch \(patch)")

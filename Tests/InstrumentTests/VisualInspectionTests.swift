@@ -23,6 +23,17 @@ final class VisualInspectionTests: XCTestCase {
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_MPE"] == "1" { s.mpe = true }
         s.padGeometry = .read(screen: NSScreen.main)
         s.undertow()
+        if ProcessInfo.processInfo.environment["PAD_PREVIEW_SYNTH"] == "1" {
+            s.select(SynthBank.scenes[0])
+            s.arp.enabled = true
+        }
+        if ProcessInfo.processInfo.environment["PAD_PREVIEW_SPLIT"] == "1" { s.splitOctaves = true }
+        if ProcessInfo.processInfo.environment["PAD_PREVIEW_DUET"] == "1" { s.toggleDuet() }
+        if ProcessInfo.processInfo.environment["PAD_PREVIEW_LATCH"] == "1" { s.toggleLatch() }
+        if ProcessInfo.processInfo.environment["PAD_PREVIEW_LIVE"] == "1" {
+            s.live.active = true
+            s.neural.lfoSource = .sync
+        }
         #if APP_STORE
         s.pressureCurve = .balanced
         #endif
@@ -73,16 +84,15 @@ final class VisualInspectionTests: XCTestCase {
         }
         #endif
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_IDLE"] == "1" { contacts.removeAll() }
-        if ProcessInfo.processInfo.environment["PAD_PREVIEW_CHORD"] == "1" {
-            for (i, midi) in s.keymap.chord(0, after: []).enumerated() {
-                s.begin(
-                    .key(18, i), pitch: Double(midi), x: 0.12 + Double(i) * 0.18,
-                    y: 0.36 + Double(i) * 0.06, pressure: 0.43, input: .chords)
-            }
+        if let value = ProcessInfo.processInfo.environment["PAD_PREVIEW_CHORD"],
+            let number = Int(value), PlayingKeys.chords.indices.contains(number - 1)
+        {
+            s.playKey(PlayingKeys.chords[number - 1], down: true)
         }
         s.touches(contacts)
         for size in [
-            CGSize(width: 990, height: 620), CGSize(width: 1440, height: 900), CGSize(width: 1710, height: 1074),
+            CGSize(width: 990, height: 620), CGSize(width: 1440, height: 900),
+            CGSize(width: 1666, height: 1041), CGSize(width: 1710, height: 1074),
         ] {
             // Preview both shields without attaching a TrackpadView, capturing
             // a device, requesting permission or creating a system event tap.
@@ -125,7 +135,7 @@ final class VisualInspectionTests: XCTestCase {
             }
             let ocean = try XCTUnwrap(locate(view))
             let actual = ocean.convert(ocean.bounds, to: view)
-            print("Playing area in points", actual)
+            print("Water bounds in points", actual)
             let settings = UserDefaults.standard
             let displayWidth = settings.double(forKey: "displayWidthMM")
             let sensor = s.padGeometry.size(
@@ -133,13 +143,22 @@ final class VisualInspectionTests: XCTestCase {
                 heightMM: settings.double(forKey: "padHeightMM"), displayWidthMM: displayWidth)
             let offset = s.padGeometry.offset(
                 pointsForMM: settings.double(forKey: "padOffsetMM"), displayWidthMM: displayWidth)
-            let expected = PadLayout(canvas: size, sensor: sensor, offset: offset).pad
+            let layout = PadLayout(canvas: size, sensor: sensor, offset: offset)
+            let expected = layout.water
             XCTAssertEqual(actual.midX, expected.midX, accuracy: 0.6)
             XCTAssertEqual(actual.width, expected.width, accuracy: 0.6)
             XCTAssertEqual(actual.height, expected.height, accuracy: 0.6)
             let d = try XCTUnwrap(ocean.device)
             ocean.framebufferOnly = false
             let water = try XCTUnwrap(ocean.delegate as? Water)
+            XCTAssertEqual(CGFloat(water.padFraction) * actual.width, layout.pad.width, accuracy: 0.6)
+            // Every rendered note and impulse must stay on its actual key
+            // when the water extends into the surroundings.
+            for i in 0..<s.keymap.count {
+                let x = s.keymap.center(i)
+                let glassX = actual.minX + actual.width * CGFloat(water.waterX(Float(x)))
+                XCTAssertEqual(glassX, layout.pad.minX + x * layout.pad.width, accuracy: 0.6)
+            }
             water.frameTime = 0.5
             s.touches(contacts)
             let rocking = ProcessInfo.processInfo.environment["PAD_PREVIEW_BEND"] == "1"

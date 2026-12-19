@@ -4,6 +4,40 @@ import XCTest
 @testable import Instrument
 
 final class DiscoveryFlowTests: XCTestCase {
+    @MainActor func testMakeWaitsForBankAndStartsAFreshBranchAfterBack() throws {
+        let suite = "music.instrupad.test." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let studio = Studio(discoveryDefaults: defaults)
+        studio.audio.start(silent: true)
+        let original = studio.scene
+        studio.rateSound(true)
+        XCTAssertEqual(studio.scene, original)
+        XCTAssertEqual(studio.discovery.made, 0)
+        studio.createDiscovery()
+        XCTAssertTrue(studio.discovering)
+        XCTAssertTrue(studio.creatingDiscovery)
+        let deadline = Date(timeIntervalSinceNow: 4)
+        while studio.creatingDiscovery && Date() < deadline {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        }
+        let first = studio.scene
+        XCTAssertNotEqual(first, original)
+        XCTAssertEqual(studio.discovery.latestDraw?.ratings, 1)
+        XCTAssertEqual(studio.discovery.made, 1)
+        studio.browse(forward: false)
+        XCTAssertTrue(studio.canGoForward)
+        studio.browse(forward: true)
+        XCTAssertEqual(studio.scene, first)
+        XCTAssertEqual(studio.discovery.made, 1)
+        studio.browse(forward: false)
+        studio.createDiscovery()
+        XCTAssertFalse(studio.canGoForward)
+        XCTAssertNotEqual(studio.scene, first)
+        XCTAssertNotEqual(studio.scene, original)
+        XCTAssertEqual(studio.discovery.made, 2)
+    }
+
     @MainActor func testSessionRatingsAreLocalAndAuditionLeavesLoopAndMidiAlone() throws {
         let suite = "music.instrupad.test." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

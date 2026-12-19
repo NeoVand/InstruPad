@@ -1,0 +1,250 @@
+import XCTest
+@testable import Instrument
+
+final class ArpeggiatorTests: XCTestCase {
+    private let parts = Scene.silk.layers
+    private let tempo = FlowTransport(bpm: 120)
+    private var triad: [Hit] {
+        [50, 54, 57].enumerated().map { i, p in
+            Hit(id: i * 2 + 2, pitch: Double(p), velocity: 0.8, pressure: 0.43, slide: 0.36,
+                x: 0.2, layers: parts, source: Keymap(), input: .chords)
+        }
+    }
+
+    func testPlayerOrdersAndStyles() throws {
+        var a = ArpSettings(pattern: .up, octaves: 1)
+        func order() -> [Double] { a.cycle([57, 50, 54]).map(\.pitch) }
+        XCTAssertEqual(order(), [50, 54, 57])
+        a.pattern = .down
+        XCTAssertEqual(order(), [57, 54, 50])
+        a.pattern = .bounce
+        XCTAssertEqual(order(), [50, 54, 57, 54])
+        a.pattern = .ends
+        XCTAssertEqual(order(), [50, 54, 57, 57, 54, 50])
+        a.pattern = .played
+        XCTAssertEqual(order(), [57, 50, 54])
+        a.pattern = .random
+        XCTAssertEqual(order().sorted(), [50, 54, 57])
+        a.pattern = .up
+        a.style = .converge
+        XCTAssertEqual(order(), [50, 57, 54])
+        a.style = .diverge
+        XCTAssertEqual(order(), [54, 57, 50])
+        a.style = .thumb
+        XCTAssertEqual(order(), [50, 54, 50, 57])
+        a.style = .pinky
+        XCTAssertEqual(order(), [50, 57, 54, 57])
+        a.style = .straight
+        a.octaves = 2
+        XCTAssertEqual(order(), [50, 54, 57, 62, 66, 69])
+        XCTAssertEqual(a.cycle([120, 120]).map(\.pitch), [120])
+        XCTAssertEqual(try JSONDecoder().decode(ArpSettings.self, from: JSONEncoder().encode(a)), a)
+    }
+
+    func testClockAndSwingAfterAnOffbeatAttack() throws {
+        var player = Arpeggiator(), serial = 101
+        var s = ArpSettings(enabled: true, gate: 0.5, swing: 0.6)
+        let clock = FlowTransport(bpm: 120, anchor: 10)
+        let attack = player.update(s, transport: clock, sources: triad, layers: parts, at: 10.1, serial: &serial)
+        XCTAssertEqual(attack.map(\.kind), [.on])
+        XCTAssertEqual(attack.first?.hit.pitch, 50)
+        XCTAssertEqual(try XCTUnwrap(player.deadline), 10.2, accuracy: 1e-6)
+        let off = player.advance(at: 10.2001, serial: &serial)
+        XCTAssertEqual(off.map(\.kind), [.off])
+        XCTAssertEqual(off.first?.hit.id, attack.first?.hit.id)
+        XCTAssertEqual(try XCTUnwrap(player.deadline), 10.3, accuracy: 1e-6)
+        let next = player.advance(at: 10.3001, serial: &serial)
+        XCTAssertEqual(next.first?.hit.pitch, 54)
+        XCTAssertEqual(player.playhead, 1)
+        let late = player.advance(at: 12.01, serial: &serial)
+        XCTAssertEqual(late.map(\.kind), [.off, .on])
+        XCTAssertGreaterThan(try XCTUnwrap(player.deadline), 12.01)
+        XCTAssertEqual(player.stop().map(\.kind), [.off])
+        XCTAssertNil(player.deadline)
+        s.rate = .eighthTriplet
+        XCTAssertEqual(s.shuffle, 0)
+        XCTAssertEqual(s.rate.stepsPerBeat, 3)
+    }
+
+    func testHoldSurvivesStaggeredReleaseAndReplacesOnNewGrip() throws {
+        var player = Arpeggiator(), serial = 101
+        var s = ArpSettings(enabled: true, octaves: 1, hold: true, swing: 0)
+        func update(_ hits: [Hit], _ t: Double) -> [BeatEvent] {
+            player.update(s, transport: tempo, sources: hits, layers: parts, at: t, serial: &serial)
+        }
+        XCTAssertEqual(update(triad, 0).last?.hit.pitch, 50)
+        _ = update([triad[0]], 0.05)
+        _ = update([triad[0]], 0.06)
+        _ = update([], 0.1)
+        XCTAssertEqual(player.advance(at: 0.25, serial: &serial).last?.hit.pitch, 54)
+        _ = update([triad[2]], 0.32)
+        _ = update([], 0.39)
+        XCTAssertEqual(player.advance(at: 0.5, serial: &serial).last?.hit.pitch, 57)
+        s.hold = false
+        XCTAssertEqual(update([], 0.6).map(\.kind), [.off])
+        XCTAssertFalse(player.running)
+        XCTAssertNil(player.deadline)
+    }
+
+    func testOneFingerHarmonyAndContinuousExpression() throws {
+        var player = Arpeggiator(), serial = 101
+        var hand = HandEngine()
+        var finger = PadFinger(id: 3, x: 0.025, y: 0.48, pressure: 0.45)
+        let settings = ArpSettings(enabled: true, source: .touch, octaves: 1, swing: 0)
+        func press(_ t: Double) -> [BeatEvent] {
+            _ = hand.frame([finger], at: t)
+            return player.update(settings, transport: tempo, sources: Array(hand.active.values),
+                                 layers: parts, at: t, serial: &serial)
+        }
+        let first = try XCTUnwrap(press(0).first?.hit)
+        let map = try XCTUnwrap(first.source)
+        finger.pressure = 0.88
+        let move = try XCTUnwrap(press(0.02).first)
+        XCTAssertEqual(move.kind, .move)
+        XCTAssertEqual(move.hit.id, first.id)
+        XCTAssertEqual(move.hit.pressure, hand.active[3]?.pressure)
+        XCTAssertNotNil(move.hit.neural)
+        let third = try XCTUnwrap(player.advance(at: 0.25, serial: &serial).last?.hit)
+        let fifth = try XCTUnwrap(player.advance(at: 0.5, serial: &serial).last?.hit)
+        XCTAssertLessThan(first.pitch, third.pitch)
+        XCTAssertLessThan(third.pitch, fifth.pitch)
+        for hit in [first, third, fifth] {
+            XCTAssertTrue(map.scale.steps.contains((Int(hit.pitch) - map.root) % 12))
+            XCTAssertEqual(hit.input, .pad)
+        }
+        XCTAssertEqual(player.stop().last?.hit.id, fifth.id)
+        XCTAssertTrue(player.advance(at: 100, serial: &serial).isEmpty)
+    }
+
+    func testAllInputsAsPlayedRespectsChronologyAcrossIndependentIDPools() {
+        var player = Arpeggiator(), serial = 101
+        let s = ArpSettings(enabled: true, source: .all, pattern: .played, octaves: 1, swing: 0)
+        var key = triad[0], pad = triad[1]
+        key.input = .keys
+        key.id = 1024
+        pad.input = .pad
+        pad.id = 1001
+        _ = player.update(s, transport: tempo, sources: [key], layers: parts, at: 0, serial: &serial)
+        _ = player.update(s, transport: tempo, sources: [pad, key], layers: parts, at: 0.02, serial: &serial)
+        let next = player.advance(at: 0.25, serial: &serial).last
+        XCTAssertEqual(next?.hit.input, .pad)
+        XCTAssertEqual(next?.hit.pitch, pad.pitch)
+        XCTAssertEqual(player.score, [key.pitch, pad.pitch])
+    }
+
+    func testTouchChordsStayInScaleAcrossRegisters() {
+        let s = ArpSettings(enabled: true, source: .touch, pattern: .up, octaves: 1)
+        var serial = 101
+        for scale in Scale.allCases {
+            let map = Keymap(root: 11, octave: 0, scale: scale)
+            for lane in 0..<map.count {
+                var player = Arpeggiator()
+                var hit = triad[0]
+                hit.input = .pad
+                hit.source = map
+                hit.pitch = Double(map.pitch(lane))
+                _ = player.update(s, transport: tempo, sources: [hit], layers: parts, at: 0, serial: &serial)
+                XCTAssertEqual(Set(player.score).count, 3, "\(scale) \(lane)")
+                XCTAssertEqual(player.score.first, hit.pitch)
+                for pitch in player.score {
+                    XCTAssertTrue(scale.steps.contains((Int(pitch) - map.root) % 12))
+                }
+            }
+        }
+    }
+
+    func testGlideUsesMovesAndLayerUpdatesDoNotRetrigger() throws {
+        var player = Arpeggiator(), serial = 101
+        let s = ArpSettings(enabled: true, swing: 0, glide: 0.2)
+        _ = player.update(s, transport: tempo, sources: triad, layers: parts, at: 0, serial: &serial)
+        let attack = try XCTUnwrap(player.advance(at: 0.25, serial: &serial).last)
+        XCTAssertEqual(attack.hit.pitch, 50)
+        let moving = try XCTUnwrap(player.advance(at: 0.275, serial: &serial).last)
+        XCTAssertEqual(moving.kind, .move)
+        XCTAssertEqual(moving.hit.pitch, 52, accuracy: 1e-6)
+        XCTAssertEqual(moving.hit.id, attack.hit.id)
+        XCTAssertEqual(player.advance(at: 0.31, serial: &serial).last?.hit.pitch, 54)
+        var edit = parts
+        edit[0].gain = 0.22
+        let events = player.update(s, transport: tempo, sources: triad, layers: edit, at: 0.32, serial: &serial)
+        XCTAssertEqual(events.map(\.kind), [.move])
+        XCTAssertNotNil(events.first?.previous)
+        XCTAssertEqual(events.first?.hit.layers[0].gain, 0.22)
+        XCTAssertEqual(events.first?.hit.id, attack.hit.id)
+    }
+
+    func testRecordingCapturesStepsWithoutSourceChordOrDuplicateTouch() throws {
+        let s = Studio()
+        s.loop.onSave = {}
+        defer { s.panic() }
+        s.arp.enabled = true
+        s.loop.toggleRecord()
+        let key = PlayingKeys.chords[0]
+        s.playKey(key, down: true)
+        XCTAssertEqual(s.hits.count, 3)
+        XCTAssertEqual(s.surfaceNotes.count, 1)
+        let lead = try XCTUnwrap(s.arpVoice)
+        XCTAssertEqual(s.surfaceNotes.first?.id, lead.id)
+        s.playKey(key, down: false)
+        XCTAssertNil(s.arpVoice)
+        s.loop.stop()
+        let take = try XCTUnwrap(s.loop.snapshot().first)
+        XCTAssertEqual(take.filter { $0.kind == .on }.map(\.hit.id), [lead.id])
+        XCTAssertEqual(take.filter { $0.kind == .off }.map(\.hit.id), [lead.id])
+    }
+
+    func testLiveRoutingChangesAndPanicClearHold() throws {
+        let s = Studio()
+        s.loop.onSave = {}
+        defer { s.panic() }
+        let key = PlayingKeys.notes[0]
+        s.arp.enabled = true
+        s.playKey(key, down: true)
+        XCTAssertNil(s.arpVoice)
+        s.arp.source = .keyboard
+        XCTAssertEqual(s.arpVoice?.input, .keys)
+        s.arp.source = .touch
+        XCTAssertNil(s.arpVoice)
+        s.playKey(key, down: false)
+        s.touches([PadFinger(id: 1, x: 0.3, y: 0.5, pressure: 0.76)])
+        XCTAssertEqual(s.arpVoice?.input, .pad)
+        s.arp.hold = true
+        s.touches([])
+        XCTAssertNotNil(s.arpVoice)
+        XCTAssertTrue(s.hits.isEmpty)
+        s.panic()
+        XCTAssertNil(s.arpVoice)
+        XCTAssertTrue(s.surfaceNotes.isEmpty)
+        s.arp.gate = 0.57
+        XCTAssertNil(s.arpVoice)
+    }
+
+    func testLiveClockKeepsRecordingAfterReleaseAndStopsCleanly() throws {
+        let s = Studio()
+        s.loop.onSave = {}
+        defer { s.panic() }
+        s.tempo(180)
+        s.arp = ArpSettings(enabled: true, pattern: .up, rate: .sixteenth, hold: true, swing: 0)
+        s.loop.toggleRecord()
+        let key = PlayingKeys.chords[0]
+        s.playKey(key, down: true)
+        s.playKey(key, down: false)
+        let timeout = Date().addingTimeInterval(2)
+        while (s.arpStep ?? 0) < 3 && Date() < timeout {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+        }
+        XCTAssertGreaterThanOrEqual(s.arpStep ?? 0, 3)
+        s.arp.hold = false
+        XCTAssertNil(s.arpVoice)
+        XCTAssertNil(s.arpStep)
+        XCTAssertTrue(s.arpScore.isEmpty)
+        s.loop.stop()
+        let take = try XCTUnwrap(s.loop.snapshot().first)
+        let on = take.filter { $0.kind == .on }
+        let off = take.filter { $0.kind == .off }
+        XCTAssertGreaterThanOrEqual(on.count, 4)
+        XCTAssertEqual(on.map(\.hit.id), off.map(\.hit.id))
+        XCTAssertEqual(Set(on.map(\.hit.id)).count, on.count)
+        XCTAssertTrue(on.allSatisfy { $0.hit.arpeggiated == true })
+    }
+}

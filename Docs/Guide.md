@@ -6,6 +6,52 @@
 
 Open the app in Finder or run `open dist/InstruPad.app` after [building](#build). **⌘Q** saves and quits. **⌘R** or **InstruPad → Restart InstruPad** saves, quits and reopens the app. You can check the running version in the InstruPad menu.
 
+## Play Silk
+
+Choose **Silk**, turn **Duet** off and press **Return**. Try a short tap on the middle D in D major pentatonic. Brush two lanes right and let the F♯ ring. Each crossing in Guided mode plucks a new string. Stay in the lane and lean in or rock gently to bring a bow into the sound. Lighten your touch to hear the string ring out.
+
+In **Silk**, layer A models a string with sixteen vibrating modes. The pluck point, two directions of vibration and a resonant body shape the attack. Pressure, motion and the gesture model change how the bow sustains the string. Layer B adds the attack of a recorded upright. Lower B to hear the string on its own. Layer C gives the Mac number keys a softer pad behind the piano.
+
+To try the pressure harmonies before playing, click **1 Body** or **2 Air** in Controls. **2 Air** plays a single note, brings in a cello, adds a flute, then lets them go in reverse. The preview stays out of recordings and external MIDI. It is unavailable while a loop is armed or recording.
+
+## Play two octaves in the same column
+
+Switch on **Octave split** in Sound or press the backslash key `\`. The bottom half plays your usual notes. Each column in the top half plays the same note one octave higher. **Z** and **X** shift both rows together. The Mac letter keys stay with the lower row, and the number keys still choose chords.
+
+Try playing the same column with two fingers, one near the bottom and one near the top. Keep the lower note still and slide the upper finger sideways to play a melody over it. For an octave leap with one finger, slide a little past the center line. The middle has a small buffer on both sides so a slight wobble won't flip the register.
+
+Vertical motion still controls tone across the full pad. Hold **B** to sweep through both halves at a fixed pitch. A deep-click pull also holds the register during a bend. Recordings keep the pitch you played when you change the layout. The app remembers the split setting when you quit.
+
+## Play with Duet
+
+**Latch** keeps the accompaniment going through gaps. Tap **the grave key** (above Tab on a US keyboard), play a note and lift. A running groove keeps its pulse. A new groove starts at the tempo dial. If a loop is playing, it sets the beat. Tap **1–7** to leave a chord sounding in the accompaniment until you choose another. Passing notes stay free to play over it. Follow and After lift resume when you turn Latch off. **8** turns off the partner. **Esc** silences everything.
+
+Choose **Stillwater** for a soft upright piano. Press **8** or click **Duet** above the loop controls. Try D major pentatonic in Guided mode. Tap **H J K** on three evenly spaced beats. Hold **K** for two beats, then lift and leave a gap. Repeat the phrase, ending on **L**. On the trackpad, press **Return** and start near the middle. Move right to go higher or left to go lower.
+
+Your lead plays as soon as you touch. In the 3.1 preview, click a **Partner** or press **0** to change players while keeping the beat. Mint marks show your own notes. During fast runs the other part leaves room for you.
+
+| Partner | What to listen for |
+| --- | --- |
+| **Drums** | Start with **Ripple**. The kick anchors the downbeat. Press deeper to bring out the snare and hat. Switch off **Kick** to play your own bass. |
+| **Percussion** | Pick **Sway** and play in threes. A hand drum, wood taps and shaker trade accents. Coral dots show the three drum lanes. Both kits use internal percussion sounds and send no pitched MPE notes. |
+| **Ambient** | Hold a note over **1 → 6 → 3 → 7**. The violet voices sustain common tones. Try **Sway** for a slow pulse or **Answer** for a swell in the silence after a phrase. |
+| **Felt · Crystal · Wood · String** | Gold notes show the pitched part. Choose upright piano, celeste, marimba or plucked and bowed strings. Move up the glass to invite a higher, busier part. Each player brings its own bass. |
+
+Try the same eight bars with all seven partners using the [E minor study](../Sources/Instrument/EnsembleStudy.swift). After building the direct edition, run `dist/InstruPad.app/Contents/MacOS/InstruPad --render-band Drums.wav --voice Drums --style Ripple --chords`. Replace Drums and Ripple with any partner and style from the panel. Add `--solo` to hear just the partner.
+
+Try **Felt** with **Ripple** in D major pentatonic. Hold **1** and play **H J K**, letting **K** ring. Repeat that melody while holding **5**, then **4**, then **1** again. Duet picks notes from the chord you hold and leaves out its own bass. If the lower notes are already occupied it can play a quieter chord tone above you. Release the number key while playing to return to automatic harmony. A recorded loop sets the beat but its chords don’t steer live Duet.
+
+**9** changes the feel as you play. **Ripple** starts with a relaxed pulse. **Sway** leans into triplets. **Cascade** picks out sixteenths or raises the Ambient harmony. **Answer** waits for a long hold or a pause.
+
+* **Fill** brings in more subdivisions as you turn it up. **−** and **=** adjust it while playing. In Discover those keys rate sounds.
+* **Duet mix** sets the partner level for live playing, recorded takes and WAV export. Turn **Bass**, **Kick** or **Low** off to remove the low part. **After lift** leaves space for a short reply when you pause. Switch it off to stop on release.
+* **Follow** listens to a short phrase before moving the tempo. Play four even taps to establish a new pulse. The bars by the BPM show how steady the estimate is. If it picks half or double your beat, move the tempo dial closer. Turn Follow off for fixed tempo. During playback or recording, Duet locks to the loop.
+* Press **8** again to stop live accompaniment. Close the panel with **×** to keep Duet playing while editing Neural Expression. The small sliders beside Duet reopen its controls.
+
+**R** captures your playing and Duet together. The take keeps its accompaniment when you turn off Duet or switch lead sounds. **Esc** stops everything. **⌘E** exports the loop with both parts.
+
+Duet holds each automatic harmony through the bar, checking every new note against the notes still ringing. It learns recurring intervals from up to 128 recent lead notes on this Mac. It listens only to live input. Its musical history stays in memory and resets on quit or a key map change. Settings persist with your session.
+
 ## Play a phrase without lifting
 
 [Listen to the 15-second study](Audio/phrasing.m4a?raw=true) · [Hear the same gestures with the new phrasing bypassed](Audio/phrasing-before.m4a?raw=true)
@@ -88,21 +134,27 @@ Motion LFO now eases into a rhythmic gesture while keeping the note attack immed
 
 The lights read gesture and audio data on the water renderer’s clock. A shared drawing pass keeps the control lighting separate from the playable Metal surface. The visualizations never write back to the sound settings. The screenshots use simulated contacts and keyboard notes.
 
+The dashed outline follows the exact playing area. Solid lines separate the lanes, and the horizontal line marks the register boundary in Octave split. Each octave control has − and + buttons. Click the number to return to zero.
+
 **Return** switches between Perform and Controls. In Perform the trackpad belongs to the instrument. Press Return again for the pointer. Click a selector anywhere on its face to choose a sound or change the key, scale, rhythm or routing. Profile choices describe the character of each tone. The little bars beside each scale show the steps it contains.
 
-In Controls, rest the pointer on a dial or fader to see its [value, purpose and position on the scale](Images/feedback.jpg). Drag to change it, hold Shift for fine changes and double-click to reset. During Perform this strip always shows the playing shortcuts.
+In Controls, rest the pointer on a dial or fader to see its [value, purpose and position on the scale](Images/feedback.jpg). Drag to change it, hold Shift for fine changes and double-click to reset. In Perform, press **Tab** to swap the playing shortcuts for Live. Keep a finger down while you edit. **−** and **=** step through Motion LFO, Duet, Effects, Mixer, Sound and Pressure. **← →** select a setting and **↓ ↑** change its value. Live opens on Fade the first time and remembers your place. While Live is open these keys take priority over preset changes, volume, Fill and ratings. Press **Tab** again to restore them.
 
-At the [first click](Images/body.jpg) the fingertip turns amber and sends a small ripple across the water. The [second click](Images/air.jpg) adds a larger violet wave. A lighter ripple follows the release. The color stays with the finger carrying the click layer. Press the **1 Body** or **2 Air** lamp in Controls for a silent ripple preview. The physical click response follows the stages macOS reports, independent of the sensitivity curve. When Reduce Motion is on, the color stays local.
+At the [first click](Images/body.jpg) the fingertip turns amber and sends a small ripple across the water. The [second click](Images/air.jpg) adds a larger violet wave. A lighter ripple follows the release. The color stays with the finger carrying the click layer. The physical click response follows the stages macOS reports, independent of the sensitivity curve. When Reduce Motion is on, the color stays local.
 
 ## The console
 
 Press **Return** to perform. The glass is centered above the built-in trackpad in full screen. InstruPad reads the active sensor dimensions and converts millimeters to screen points with the full display size. If the window is too small, the ruler shows a fit percentage. Enlarge it or enter full screen to recover physical size. A window pushed too far to one side will indicate **Shifted**.
 
-Click the **ruler** in the top strip to check the 50 mm reference against a physical ruler. If the display reports inaccurate dimensions, correct the display width first. Enter the active width and height of a different pad or adjust horizontal offset for a separate display. The settings persist on this Mac. **Reset to Auto** removes the overrides.
+Click the **ruler** in the top strip to check the 50 mm reference against a physical ruler. If the display reports inaccurate dimensions, correct the display width first. Enter the active width and height of a different pad or adjust horizontal offset for a separate display. The dashed outline marks the calibrated playing area. The water continues past it. The corner radius starts at an estimated 4 mm because the sensor reports width and height only. Adjust **Corner radius** to match the glass without shifting the note lanes or the octave split. The settings persist on this Mac. **Reset to Auto** removes the overrides.
 
-**Touch** enables enhanced input. Use the four large dials above the three layers to shape the neural response. The upper-left wheel follows the hand rhythm. Each layer has its own instrument, pan, input selector and octave. Set the three levels and master with the faders at lower right. The water always uses the same coordinates when calibrating pressure or browsing sounds.
+**Touch** enables enhanced input. Use the four large dials above the three layers to shape the neural response. The upper-left wheel follows the hand rhythm. Each layer has its own instrument, pan, input selector and octave. Set the three layer levels, Chords and Master with the faders at lower right. The water always uses the same coordinates when calibrating pressure or browsing sounds.
 
 ## Mixer and headroom
+
+Hold **1**, press **6** before letting go, then release **6**. The newest held number chooses the chord. Release it to return to the previous voicing. Shared notes ring across the change. The sustain pedal keeps the last chord until a new chord replaces it. Sustained melody notes continue independently.
+
+Use **⌥↓** and **⌥↑** to move the **Chords** fader in five-point steps. Click its label to silence or restore the number row in the internal mix. Muted keys still guide the harmony, including the pressure layers. Double-click the fader to return to 55%. The chord and Duet controls work before effects, so echoes and reverb can still fade out. They also control playback and export. A recorded partner keeps its original instrument when you switch to a new live partner.
 
 Compare [Pacific Glass in 1.8](Audio/mix18.m4a) with [the same phrase in 1.7](Audio/mix17.m4a). The source WAVs were matched to −14.5 LUFS integrated before AAC encoding. Only the older file was attenuated after export, by 4.7 dB. Listen to the top of the chords and the sustained deep press near the middle. These are [simulated gestures](../Tests/InstrumentTests/CleanMixTests.swift) through the native audio engine.
 
@@ -112,7 +164,9 @@ The engine also reduces the grain distortion and high-frequency noise in the voi
 
 ## Play the motion LFO
 
-Press **U** and **Return**. In Guided or Snap, hold a note, then rock in place for a couple of cycles. Start with small strokes and gradually make them wider. Each finger has its own oscillator. Your rhythm sets the speed, the width of the stroke sets the depth and the oscillator fades smoothly when you stop. The default keeps finger vibrato off, so rocking leaves the scale pitch steady.
+With Neural enabled and Discover closed, **V** cycles through three sources for trackpad notes. **Hand** follows each finger and uses Fade. **Hold** takes a rocking gesture and keeps its rhythm across fingers and lifts. Rock again to change it. The clock alone never starts a note. **Sync** follows a playing loop, then a live Duet, then the tempo dial. At 1× there is one cycle per beat. Try Sync with Pulse at 2×, or Hold with Pan at ½×.
+
+Select **Hand** and press **U** and **Return**. In Guided or Snap, hold a note, then rock in place for a couple of cycles. Start with small strokes and gradually make them wider. Each finger has its own oscillator. Your rhythm sets the speed, the width of the stroke sets the depth and the oscillator fades smoothly when you stop. The default keeps finger vibrato off, so rocking leaves the scale pitch steady.
 
 Press **E** to cycle destinations while playing. **Flow** sweeps the harmonics and moves the stereo image a quarter cycle out of phase. **Tone** sweeps just the harmonics and filter. **Pan** moves the note between speakers. **Pulse** swells and softens the note. **Motion LFO** adjusts the destination, rate relative to your rhythm (½×, 1× or 2×), depth and fade. The default fade lasts 0.48 s.
 
@@ -120,19 +174,21 @@ In the [12-second motion and pull study](Audio/motion.m4a), the first note rocks
 
 ## Two clicks, one continuous note
 
-Press **U** for Undertow and **Return** to play. Start near the middle of a lane and keep one finger down. Listen for the changes in the [eight-second Touch Study](Audio/touch.m4a), rendered from simulated gestures.
+Choose **Silk** or press **U** for Undertow and **Return** to play. Start near the middle of a lane and keep one finger down.
 
 1. Roll from your fingertip onto the pad of your finger. The shape around the note follows the estimated contact ellipse. With Neural on, the widening contact blends a second timbre into that note. Set the destination at the upper right of **Neural Expression** and dial in **Area Blend**.
-2. Press to the first click for **Body**, a warm fundamental and octave. The second click keeps Body and brings in **Air**, a brighter stereo layer. Ease off to let them fade. All 17 voices have both layers, even with Neural off. Adjust their levels in **Pressure**.
+2. Press to the first click for **Body**, a bowed cello part. The second click keeps Body and brings in **Air**, a flute with a short glass accent. Ease off one stage at a time. All 19 patches respond, even with Neural and Duet off. Set either knob in **Pressure** to zero to silence that part.
 3. With Neural on and **Guided** or **Snap** selected, hold the second click until you see **PULL**. Keep pressing while pulling left or right beyond 2.5% of the pad width. Hold past that point for 48 ms to start the bend. You can then ease off while bent. Return to the center for unison. Releasing the click before pulling cancels the bend. Full range takes 20% of the pad width. **Pull** defaults to two semitones each way. Set it to zero to keep the layers without the bend.
+
+On the middle D in D major pentatonic, listen for A below and F♯ above. Switch to natural minor for F instead. The two parts choose notes from your scale, leaving space around the other fingers. Hold **1–7** on the Mac keyboard to guide them with a chord. Changing chords can move either part while the lead stays put. A pull bends the lead against the held harmony. The new parts are internal to the synth. Your external MPE controller stream keeps the original finger count. Takes store the harmony for playback and export. Older takes retain their original [pressure resonances](Audio/touch.m4a).
 
 The pad reports a shared click stage. For a chord, InstruPad assigns it to the finger showing the strongest recent push. The [training notes](../Tools/Neural/Practice.md) explain the hardware limits and the bend response.
 
 ## Discover
 
-Use **Discover** at lower left or press **I** to switch the arrow keys to generated sounds. Press **V** for the same short comparison phrase on each sound, or play it yourself. **=** likes a sound and **−** dislikes it. Press the same key again to remove a vote. **→** brings up another instrument and **←** goes back. Use the heart to keep a favorite. **I** returns the arrows to preset browsing.
+Use **Discover** at lower left or press **I** to switch the arrow keys to generated sounds. Press **V** for the same short comparison phrase on each sound, or play it yourself. **=** likes a sound and **−** dislikes it. Press the same key again to remove a vote. Click **Make** or press **⌥→** to build a new synth immediately. **←** and **→** revisit sounds in the current history. At the newest sound, **→** also makes a fresh one. Use the heart to keep a favorite. **I** returns the arrows to preset browsing.
 
-Ratings stay on this Mac and shape future combinations of voices, pressure response and effects. Every fifth new suggestion draws from lead voices outside the last twelve. See [how to train Discover](../Tools/Neural/Practice.md) and [performance measurements](../Tools/Neural/MetalStudy/README.md).
+Each rating, correction or undo immediately updates a local preference model using up to 256 rated sounds. No training button or waiting period is needed. The current patch stays put until you choose another. Make ranks 32 candidates using your preferences for instruments, layer pairings, pressure blends, timbre and effects. Click the learning line below Make for the vote counts and latest creation. Every fifth new suggestion draws from lead voices outside the last twelve. See [how to train Discover](../Tools/Neural/Practice.md) and [performance measurements](../Tools/Neural/MetalStudy/README.md).
 
 ## Gesture Lock
 
@@ -150,7 +206,7 @@ Press **C** for the pressure curve or click **Calibrate** under Pressure. **Gent
 2. Press as firmly as you would like to play and tap **W**. That pressure now reaches full level. Ease off without lifting.
 3. Use **[** for a gentler response or **]** for a louder one. Press **0** with the panel open to restore Gentle. **C** closes the graph.
 
-The curve opens above the layers, leaving every lane playable. Each marker pairs raw pressure with the level reaching the instrument, including stabilization during vibrato. The numbers follow the strongest contact. In Controls, drag along the plot to preview any input. In Controls, raise **Light touch** to extend the quiet part of the curve, lower **Full pressure** to make the loudest notes easier to reach or lower **Sensitivity** for finer control at very light pressure.
+The curve opens above the layers, leaving every lane playable. Both graphs map each fingertip’s raw pressure through the selected curve. The synth smooths vibrato and aftertouch independently. The numbers follow the strongest contact. In Controls, drag along the plot to preview any input. In Controls, raise **Light touch** to extend the quiet part of the curve, lower **Full pressure** to make the loudest notes easier to reach or lower **Sensitivity** for finer control at very light pressure.
 
 Use enhanced trackpad input for the most detail. In AppKit mode the initial contact is fixed at 30% until the first click, then a shared Force Touch signal is assigned to one contact. Motion, tremolo and bloom retain their own signals. Pressure dynamics work with Neural on or off. The typing keyboard, mouse, earlier recordings and bundled studies keep their original dynamics. Each new recorded note saves the curve output so later calibration changes leave the take intact.
 
@@ -185,7 +241,7 @@ Press **U** to load **Undertow**, then **Return** to play full screen. Hold a no
 
 The **Neural Expression** panel changes how the hand shapes the sound. **Depth** blends in the predicted spectrum. **Motion** sets sensitivity to travel and direction changes. **Hand Link** controls how strongly the whole hand influences each finger. At zero, the voices respond independently. A broad reported contact can soften the upper harmonics and add body. The motion wheel shows the predicted harmonics in eight groups of rays. The pressure graph tracks each finger, and the click lights indicate the deepest active stage.
 
-**T** cycles Tide, Breath, Bow, Glass and Reed. Try switching while a note sustains. **N** toggles neural sound on live contacts without retriggering them. Undertow uses the eight predicted harmonic amplitudes with extra resonance from pressure and motion. The other 16 voices use the same predictions to reshape their existing timbres. The pitch guide still selects notes. Ordinary keyboard presses use their own voice envelopes. Recorded touches preserve the neural predictions, including depth and bypass, through playback and export.
+**T** cycles Tide, Breath, Bow, Glass and Reed. Try switching while a note sustains. **N** toggles neural sound on live contacts without retriggering them. Undertow uses the eight predicted harmonic amplitudes with extra resonance from pressure and motion. Silk uses the predictions to sustain its modeled string. The other 17 voices use them to reshape their existing timbres. The pitch guide still selects notes. Ordinary keyboard presses use their own voice envelopes. Recorded touches preserve the neural predictions, including depth and bypass, through playback and export.
 
 The [local model](../Tools/Neural/README.md) was trained with 65,536 synthetic gesture examples and measurements from the 99 bundled acoustic recordings. Live input stays on the Mac. The app restores the previous session when present.
 
@@ -217,15 +273,23 @@ Gesture time covers the performance queue, neural prediction and synth submissio
 | Y | Toggle pressure repeats. Choose Firm, Normal or Light under Pressure. The default is Off. |
 | , (comma) | Toggle Tremolo and keep its depth setting. |
 | . (period) | Bypass or restore Echo and keep the delay settings. |
+| Tab | In Perform, toggle Live. Use − and = to change group, ← and → to select, ↓ and ↑ to edit. |
+| V | Outside Discover, cycle Hand, Hold and Sync. |
+| Grave key | Latch or release Duet. |
+| ⌥→ | Make a fresh Discover instrument. |
 | E | Cycle motion LFO destinations through Flow, Tone, Pan and Pulse. |
 | I | Open or close Discover. While open, use the left and right arrows to compare suggestions. |
 | V / = / − | In Discover, play the comparison phrase, like or dislike. Repeat to stop or undo. |
 | A S D F G H J K L ; ’ | The 11 displayed notes, using physical US home-row positions. |
 | 1 through 7 | In-scale chords. Each new voicing considers the preceding chord. |
+| 8 / 9 / 0 | Toggle Duet, cycle styles or change partner. With the pressure editor open, 0 resets the curve. |
+| ⌥↓ / ⌥↑ | Lower or raise the Chords fader. |
+| − / = | Reduce or increase Fill in Duet when Discover is closed. |
 | Hold B | Hold pitch and suppress pressure repeats. Rock for tremolo. New fingers still land on their own notes. |
 | Shift | Temporarily allow continuous bends. On the typing keyboard it gives a brighter, stronger attack. |
 | Space | Sustain until released. |
 | Z / X | Octave down or up, leaving the recorded register intact. |
+| Backslash | Toggle Octave split. The top half plays one octave above the bottom. |
 | ← / → | Previous or next sound. |
 | ↑ / ↓ | Master volume. |
 | R | Arm the first pass. On a playing loop, queue an overdub on the next downbeat. Press again to end a take early or cancel arming. |
@@ -253,7 +317,7 @@ Each recorded gesture retains its original pitch and key. Changing to a scale of
 ## Sounds, layers and effects
 
 - Choose a preset from the blue preset display. The heart stores the exact layer and effects settings in the saved sounds menu.
-- Click a layer name to choose Undertow, one of 12 other synth voices, or four [sampled instruments](../Assets/Samples/Credits.md). Click the light to mute. Tenor sax and solo violin blend two recorded dynamics as you press. They use sustained samples, so extreme pitches, repeated attacks and long bends will sound different from a live player.
+- Click a layer name to choose Silk, Undertow, one of 12 other synth voices, or five [sampled instruments](../Assets/Samples/Credits.md). Click the light to mute. Tenor sax and solo violin blend two recorded dynamics as you press. They use sustained samples, so extreme pitches, repeated attacks and long bends will sound different from a live player. Upright plays a recorded piano decay and adds the upper partials of a firmer hammer strike as you press.
 - The mixer faders adjust each layer’s gain. The three layer strips set pan, octave and input. Melody follows the surface and letter keys. Keyboard only includes chords. Chords only follows the number row. For a split setup, try **Blue Hour** or **Rosin & Air**.
 - **Sound** adjusts tone, vibrato and envelope times. **Effects** adjusts stereo delay, feedback, reverb, drive and compression. Echo sets the amount and Delay sets the beat division. Drag a knob up or right, hold Shift for fine changes, or double-click to reset. Press C to adjust the pressure response curve.
 - Press **,** for Tremolo or **.** for Echo. You can also click the shortcut beside either knob. **OFF** means the effect is bypassed. Tap again to hear your settings, even during playback.
@@ -299,8 +363,12 @@ dist/InstruPad.app/Contents/MacOS/InstruPad --render-aftertouch dist/Aftertouch.
 dist/InstruPad.app/Contents/MacOS/InstruPad --render-aftertouch dist/Reference.wav --bypass
 dist/InstruPad.app/Contents/MacOS/InstruPad --render-phrasing dist/Phrasing.wav
 dist/InstruPad.app/Contents/MacOS/InstruPad --render-phrasing dist/Phrasing-Before.wav --bypass
+dist/InstruPad.app/Contents/MacOS/InstruPad --render-depth dist/Silk.wav
+dist/InstruPad.app/Contents/MacOS/InstruPad --render-depth dist/Clicks.wav --steps
 dist/InstruPad.app/Contents/MacOS/InstruPad --measure
 ```
+
+The [Silk study](../Sources/Instrument/DepthStudy.swift) uses only simulated touches with Duet off. With `--steps`, one D4 stays at a fixed contact load after the attack. Each stage lasts 1.4 seconds. Add `--undertow` or `--piano` to hear the same gestures on those instruments.
 
 The Swift package has no remote dependencies. The app bundles the Metal source and all prepared recordings. The C++ stereo DSP runs inside an AVAudioSourceNode. [Sample preparation](../Tools/Samples/README.md) is optional. Tests cover contact decoding, harmony, layered playback, loop adaptation, Core MIDI and WAV export. The MIDI test can skip if Core MIDI is unavailable.
 

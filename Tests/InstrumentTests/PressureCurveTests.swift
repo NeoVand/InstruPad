@@ -3,6 +3,61 @@ import XCTest
 @testable import Instrument
 
 final class PressureCurveTests: XCTestCase {
+    @MainActor func testLiveMarkersFollowRawPressureThroughFastChangesAndVibrato() throws {
+        let s = Studio()
+        var hand = HandEngine()
+        let level = PressurePlot(curve: .gentle)
+        let after = hand.config.settings.aftertouch
+        let expression = PressurePlot(curve: .gentle, after: after)
+        var sawProtectedLevel = false
+        var sawAftertouchLag = false
+        for i in 0...120 {
+            let time = Double(i) / 120
+            let rock = sin(time * 12 * .pi)
+            let a = PadFinger(id: 1, x: 0.3 + 0.016 * rock, y: 0.5, pressure: 0.7 + 0.13 * rock)
+            let b = PadFinger(id: 2, x: 0.8, y: 0.5, pressure: i % 8 < 4 ? 0.95 : 0.2)
+            _ = hand.frame([a, b], at: time)
+            for (id, hit) in hand.active { s.hits[.finger(id)] = hit }
+            s.lights.sample(s, at: time)
+            let voiceLevel = try XCTUnwrap(hand.active[1]?.touch?.level)
+            let voiceAftertouch = try XCTUnwrap(hand.active[2]?.neural?.aftertouch)
+            if abs(voiceLevel - level.output(a.load)) > 0.05 { sawProtectedLevel = true }
+            if abs(Double(voiceAftertouch) - expression.output(b.load)) > 0.05 { sawAftertouchLag = true }
+            XCTAssertEqual(s.lights.contacts.sorted(), [a.load, b.load].sorted())
+            let size = CGSize(width: 180, height: 62)
+            for input in s.lights.contacts {
+                let p = level.point(input, in: size)
+                XCTAssertEqual(p.x, input * size.width, accuracy: 1e-9)
+                XCTAssertEqual(p.y, (1 - PressureCurve.gentle.level(input)) * size.height, accuracy: 1e-9)
+                let q = expression.point(input, in: size)
+                XCTAssertEqual(q.y, (1 - after.amount(input)) * size.height, accuracy: 1e-9)
+            }
+        }
+        XCTAssertTrue(sawProtectedLevel)
+        XCTAssertTrue(sawAftertouchLag)
+        s.hits.removeAll()
+        s.lights.sample(s, at: 1.1)
+        XCTAssertTrue(s.lights.contacts.isEmpty)
+    }
+
+    func testCompactAndExpandedMarkersStayWithinQuarterPointOfSteepTrace() {
+        let curve = PressureCurve(light: 0.533, full: 0.653, sensitivity: 0)
+        var after = AftertouchCurve()
+        after.start = 0.631
+        after.peak = 0.711
+        for plot in [PressurePlot(curve: curve), PressurePlot(curve: curve, after: after)] {
+            for size in [CGSize(width: 153, height: 62), CGSize(width: 332, height: 124)] {
+                let samples = plot.samples(width: size.width)
+                for anchor in plot.anchors { XCTAssertTrue(samples.contains(anchor)) }
+                for (a, b) in zip(samples, samples.dropFirst()) {
+                    let middle = plot.point((a + b) / 2, in: size)
+                    let trace = (plot.point(a, in: size).y + plot.point(b, in: size).y) / 2
+                    XCTAssertEqual(middle.y, trace, accuracy: 0.25)
+                }
+            }
+        }
+    }
+
     func testCalibrationShortcutsOpenPanelFromControlsOrPerform() {
         let s = Studio()
         defer { s.panic() }

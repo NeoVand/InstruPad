@@ -120,7 +120,7 @@ final class LegatoTests: XCTestCase {
     private func worstDip(retrigger: Bool) throws -> Double {
         let synth = try XCTUnwrap(rsCreate(48_000))
         defer { rsDestroy(synth) }
-        XCTAssertEqual(Acoustic.load(into: synth), Set(12...15))
+        XCTAssertEqual(Acoustic.load(into: synth), [12, 13, 14, 15, 17])
         dry(synth)
         var worst = 0.0
         for patch: Int32 in 12...15 {

@@ -3,15 +3,17 @@
 ## Try the same short phrase on different sounds
 
 1. Press **I** to open Discover. Heart the current sound if you want to keep it. **V** plays a 2.1-second reference phrase through the instrument. It leaves your loop and external MIDI alone. Listening is disabled while recording or armed.
-2. Press **→** for another instrument and **←** to go back. Compare the two sounds at the same master volume. Try a soft onset, a fingertip roll, both clicks and a small sideways stretch. The reference phrase uses simulated touches, so try the clicks yourself.
+2. Choose **Make** or press **⌥→** for a new instrument. This works in Perform and can open Discover directly. The first request waits for the touch responses to finish loading, then selects the new patch. Use **←** and **→** to revisit sounds. When you reach the newest sound, **→** creates another. Compare at the same master volume. Try a soft onset, a fingertip roll, both clicks and a small sideways stretch. The reference phrase uses simulated touches, so try the clicks yourself.
 3. Press **=** for sounds you would choose to play and **−** for sounds you want less often. Skip uncertain cases. Press a vote again to undo it. Rate a range of sounds you enjoy, including contrasting ones. The heart saves an exact sound independently of training.
 4. To check whether suggestions are improving, write down how many of the next ten you would keep. Repeat with the same phrase after another round of votes. For a second check, count how many different lead instruments you liked. The fifth draw in each group deliberately explores.
 
 ## What changes with a vote
 
-[Discover](../../Sources/Instrument/Discover.swift) fits a small regularized logistic model to the last 256 rated scenes. The 55 inputs include voice gains, instrument families, register, effects, envelope and a six-number summary of the neural response. A correction refits the model from the remaining votes. The ratings, generated sound settings and model stay in local app preferences. No microphone or background gesture collection is involved.
+Each vote updates the preference model immediately. You can keep playing the same sound while you rate it. **Make** builds a new sound using your current ratings, even after you have gone back in history. Open the status line below the voting buttons to check the vote totals and see what went into the latest creation.
 
-Each new draw compares 32 layered instruments. Half can inherit settings from sounds you like. Repetition costs points, and every fifth draw excludes the twelve most recent leads and gives unfamiliar timbres more weight. With Neural on, pressure interpolates between two trained profile mixtures. The instrument uses your preferences to rank these combinations. Its underlying gesture and bend networks keep their trained weights between votes.
+[Discover](../../Sources/Instrument/Discover.swift) fits a small regularized logistic model to the last 256 rated scenes. Inputs include voice gains, instrument families, register, effects, envelope and a six-number summary of the neural response. The model also learns which instrument families you enjoy together and which pressure blends suit you. A correction refits the model from the remaining votes. The ratings, generated sound settings and model stay in local app preferences. No microphone or background gesture collection is involved.
+
+Each new draw compares 32 layered instruments. Half can inherit settings and layer combinations from sounds you like. Listen for **Stack** playing its layers together, **Rise** adding voices and **Morph** fading between two sustained instruments as you press. Repetition costs points, and every fifth draw excludes the twelve most recent leads and gives unfamiliar timbres more weight. With Neural on, pressure interpolates between two trained profile mixtures. The instrument uses your preferences to rank these combinations. Its underlying gesture and bend networks keep their trained weights between votes.
 
 ## How contact and force become sound
 
