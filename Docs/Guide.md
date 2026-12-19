@@ -43,6 +43,8 @@ All six songs come with the app. **Listen** renders one pass locally, using your
 
 ### Follow a part on the pad
 
+[Play along with Backshore · 21 seconds](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/PadGuide.mp4). The first pass shows the melody. The second hands it to you. Both passes use the same four bars. The illustrated lesson uses the app’s timing, cues and synth. To regenerate it from the score, run `Tools/Performance/pad-guide.sh` with FFmpeg installed.
+
 ![Moon Pool with the guide on the upper half of the trackpad. The held F♯ is lit, and the next two notes descend to the left.](Images/pad-guide.jpg)
 
 Choose **Backing** in Songs to get the guide automatically when you open the copy. For your own music, open the **⌘T** mixer and choose a touch take from the menu beside **Pad guide**. **Mute** it to leave space for yourself or keep it audible to play together. **⌥G** switches the lights off and on even in Perform. The guide lasts for this session.
