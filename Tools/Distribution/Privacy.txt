@@ -4,6 +4,6 @@ The app saves your current loop, a safety copy, settings, favorites and Discover
 
 Fit touch uses a temporary pressure trace in memory. Keeping a fit saves the curve settings. InstruPad discards the trace when fitting ends. If you enable MPE, your playing during calibration also goes to MIDI.
 
-Saved performances include instrument settings, all takes (including muted ones) and recorded gestures such as note movements and pressure. Your saved performances and WAV files go where you choose to save them. Delete them separately in Finder. If you enable MPE, other MIDI apps can receive note and expression data. If you enable MIDI clock, the selected port can send or receive timing and transport events. Turn MPE and MIDI clock off to stop sharing. Your choice of MIDI apps and storage providers determines how they use this data.
+Saved performances include instrument settings, all takes (including muted ones) and recorded gestures such as note movements and pressure. MIDI exports include the selected musical parts, timing and velocities. MPE files also include bends, pressure and timbre. Your saved performances, WAV and MIDI files go where you choose to save them. Delete them separately in Finder. If you enable MPE, other MIDI apps can receive note and expression data. If you enable MIDI clock, the selected port can send or receive timing and transport events. Turn MPE and MIDI clock off to stop sharing. Your choice of MIDI apps and storage providers determines how they use this data.
 
 For questions, use the App Support link on the store listing.

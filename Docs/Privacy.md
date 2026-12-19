@@ -17,6 +17,7 @@ The 3.5 preview keeps the working session and one local safety copy of your take
 ## What you can share
 
 - **Editable performances in the 3.5 preview.** When you save an .instrupad file, it includes all takes, even muted ones, plus the instrument setup, mix and recorded gesture data, including notes, motion, pressure and contact shape when available. It omits your Discover ratings and device choices. Share a WAV instead if you only want to share the sound.
+- **MIDI files in the 3.5 preview.** You choose the parts and destination. Files include notes, timing, tempo and velocities. MPE files also include pitch bends, pressure and timbre. The files omit raw finger positions and contact shapes.
 - **MIDI clock in the preview.** When enabled, timing and transport messages travel on the MIDI route you select. Choose Off to stop syncing.
 - **WAV export.** You choose where to save each audio file. If you choose a synced folder, your storage provider may copy the file to other devices or services.
 - **MPE output.** When you turn on MPE, other MIDI apps can receive live notes and expression data from **InstruPad MPE**. Turn off MPE to stop sending those events.
@@ -29,7 +30,7 @@ The MIDI apps and storage providers you choose control how they handle the data 
 - To remove the preview’s local recording copies, clear the loop and quit. In the app’s Application Support folder, remove **current.previous.loop** and any recovery files starting with **Unreadable-**. The direct app uses **~/Library/Application Support/InstruPad**. The Store edition uses **Library/Application Support/InstruPad-Store** inside its sandbox container.
 - Click the filled heart on a saved sound to remove it from favorites. Click a selected thumbs-up or thumbs-down again to remove that Discover rating.
 - To remove all local Store edition data, quit InstruPad and remove its sandbox container from **Library → Containers** in your home folder. This also removes settings, favorites, ratings and the working loop.
-- Delete saved performances and exported WAV files separately in Finder. Clearing a loop does not delete its exports.
+- Delete saved performances and exported WAV and MIDI files separately in Finder. Clearing a loop does not delete its exports.
 
 ## Questions
 

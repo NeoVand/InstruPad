@@ -24,6 +24,10 @@ InstruPad is a native macOS instrument for an Apple trackpad and the Mac typing 
 
 [Watch Backshore · 32 seconds](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/Backshore.mp4) · [Download the four takes](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Examples/Backshore.zip) · [Try a different arrangement](Docs/Guide.md#add-duet-to-a-recording)
 
+**Take just the melody to another synth.** Press **⇧⌘E**, choose **MPE** and leave **Melody** checked. Bends, pressure and CC74 travel with each note. Choose **Tracks** for separate, editable parts, including drums.
+
+[Hear Backshore reorchestrated from MIDI](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Audio/Backshore-MIDI.m4a) · [Download the three MIDI files](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Examples/Backshore-MIDI.zip) · [Export guide](Docs/Guide.md#export-midi)
+
 **Trade phrases with Duet.** Press **?**, choose **Duet** and drag the four mint keys to draw your melody. Click **Listen** to hear the reply. In the instrument, choose **Orbit → Answer → Mirror** and leave a gap after four rising notes. Orbit answers with a falling line shaped by your rhythm and touch.
 
 [Compare Mirror and Echo · 6 seconds](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Audio/duet-lesson.m4a) · [Watch Second Tide · 20 seconds](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/SecondTide.mp4) · [Download the three editable takes](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Examples/SecondTide.zip) · [Play the answering part yourself](Docs/Guide.md#play-with-duet)

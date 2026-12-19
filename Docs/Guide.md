@@ -48,7 +48,7 @@ Play a short tap, hold the next note and press slowly through the first click. *
 
 1. Press **R** and play a phrase. When the pass ends, use **P** to pause and resume. Play or pause to try a different sound on the recording. Click the square to rewind before choosing an instrument for the next overdub.
 2. Press **⌘Z** to remove one take, or **⇧⌘Z** to bring it back with its mix. Finish or disarm recording first. Redo lasts until the next recorded or added take, a replacement loop or quitting.
-3. Press **⌘S** or click **Loop → Save Performance As…**. This creates an independent **.instrupad** file with the scale, tempo, original takes, mix, layer designs, pressure settings, arpeggiator and Duet. An empty performance saves just the setup. For audio you can play anywhere, export **⌘E** instead.
+3. Press **⌘S** or click **Loop → Save Performance As…**. This creates an independent **.instrupad** file with the scale, tempo, original takes, mix, layer designs, pressure settings, arpeggiator and Duet. An empty performance saves just the setup. Use **⌘E** for stereo audio or **⇧⌘E** for [MIDI](#export-midi).
 4. Use **⌘O** to open a file. Review the sound, key, tempo and take count before confirming. Playback stays stopped. Audio hardware, MIDI routes, haptic cues and Discover ratings remain yours. **File → Swap with Previous Performance** switches back until you open another file or quit.
 
 InstruPad autosaves your working session separately. Changes never update a **.instrupad** file unless you save over it. Each file can hold up to 256 MB. Use **Restore recorded instruments** in the bars menu to undo sound changes across all loaded takes.
@@ -444,6 +444,7 @@ Gesture time covers the performance queue, neural prediction and synth submissio
 | ⌘T | Mix takes. In Perform, adjust a take without giving up the pad. |
 | ⌘S / ⌘O | Save or reopen an editable performance. |
 | ⌘E | Export the loop as a 48 kHz, 24-bit stereo WAV. |
+| ⇧⌘E | Export MIDI tracks or a single MPE performance. |
 | ⌘R / ⌘Q | Restart or quit InstruPad. |
 | / | Show or hide the playable keyboard map. |
 | ? or ⌘/ | Open the playing guide. |
@@ -471,6 +472,36 @@ Each recorded gesture retains its original pitch and key. Changing to a scale of
 - Press **,** for Tremolo or **.** for Echo. You can also click the shortcut beside either knob. **OFF** means the effect is bypassed. Tap again to hear your settings, even during playback.
 - During playback or pause, **←** and **→** or the preset menu switch the sound of held and upcoming notes. Choose an individual layer to change just that part. Timing, pressure, bends and the original takes are preserved. The new mix carries through to the next pass, relaunch and WAV export. Use **Restore recorded instruments** in the bars menu to return to the original sounds. Choose a different sound while stopped to play over the loop or record another part without changing earlier takes.
 - The loop-length menu chooses 1, 2, 4, 8 or 16 bars of 4/4 before recording. The current session and loop are restored on relaunch. The app keeps a working session and one [safety copy](#get-a-take-back) on this Mac. Use **⌘S** before clearing a performance you want to keep. Effects are global and also shape existing takes.
+
+## Export MIDI
+
+Press **⇧⌘E** or choose **Loop → Export MIDI…** in the 3.5 preview. The save panel shows a score of the current mix. Click the colored part names to choose what goes into the file. For example, you can keep just the melody even when you recorded chords and Duet on the same pass. Use **⌘T** first to solo a specific take.
+
+<img src="Images/midi-tracks.png" alt="Five editable tracks in Backshore with melody, chords, Duet and drums selected" width="410">
+
+**Tracks** writes one track per take and part. The file keeps the tempo, time signature, rests and loop length at 960 ticks per quarter note. Guided steps become editable notes. Smooth glides keep settled destinations. An arpeggio exports the notes it lands on. Drums use channel 10 with the [General MIDI percussion map](https://musescore.org/sites/musescore.org/files/2024-10/General%20MIDI%20Standard%20Percussion%20Set%20Key%20Map.pdf). The shaker uses maracas, key 70.
+
+Assign each part a sound in your music app. In Ableton Live, import the **Tracks** file for separate parts. [Ableton’s guide to Standard MIDI Files](https://help.ableton.com/hc/en-us/articles/209068169-Understanding-MIDI-files) explains how Live handles format 1.
+
+<img src="Images/midi-lead.png" alt="MPE with only the melody included and Neural timbre going to CC74" width="410">
+
+**MPE** writes the pitched parts to one expressive track. Each held note gets its own channel, pressure, pitch bend and CC74. A Guided slide stays continuous. Snap and pressure repeats start new notes. Choose the CC74 source for this file without changing your live settings. Drums are available in Tracks. If only drums are selected, include a pitched part to enable MPE.
+
+Use an importer that preserves per-channel expression. Set the receiving synth to the lower MPE zone with a **±48 semitone** bend range on channels **2–16**. The file includes that setup, but some receivers need it set manually. The same 15-note limit applies as in live playing. Duet yields to your own notes under heavy overlap.
+
+Both formats use the current key, take solos, mutes and levels. The Chords and Duet faders scale their respective velocities. The master volume stays out of MIDI. You get one gesture per played voice across the synth layers. Keep the **.instrupad** file for the original setup, or export **WAV** for the exact sounds and effects.
+
+### Try the MIDI files
+
+[Listen to the two arrangements](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Audio/Backshore-MIDI.m4a) · [Download all three .mid files](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Examples/Backshore-MIDI.zip)
+
+The first four bars are [Backshore](#play-backshore). At **0:11** you hear the same music with a plucked string and a flute reply. The [readback test](../Tests/InstrumentTests/MIDIRoundTripTests.swift) uses Apple’s MusicSequence to read the exported notes, then plays them through a different set of InstruPad sounds. The app currently exports MIDI files. Use **⌘O** for **.instrupad** performances.
+
+| File | What to try |
+| --- | --- |
+| Backshore-Tracks.mid | Five tracks at 90 BPM. Assign a kit to Drums and different sounds to each Duet track. |
+| Backshore-MPE.mid | All 49 pitched notes with individual expression. Layer the drum track from the Tracks file underneath. |
+| Backshore-Lead-MPE.mid | The 12 touch notes alone. Map CC74 to brightness on a responsive lead sound. |
 
 ## MIDI and touch hardware
 
