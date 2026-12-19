@@ -106,7 +106,7 @@ final class PhrasingTests: XCTestCase {
             let slide = try XCTUnwrap(hand.frame([PadFinger(id: 1, x: 0.85, y: 0.3, pressure: 0.6)], at: 0.2).first)
             XCTAssertEqual(start.hit.id, slide.hit.id)
             XCTAssertGreaterThan(slide.hit.pitch - start.hit.pitch, 6)
-            XCTAssertEqual(slide.hit.strikes ?? 0, mode == .snap ? 0b111 : mode == .guided ? 0b010 : 0)
+            XCTAssertEqual(slide.hit.strikes ?? 0, [.snap, .strum].contains(mode) ? 0b111 : mode == .guided ? 0b010 : 0)
             if mode == .guided {
                 var old = slide.hit
                 old.phrase = nil

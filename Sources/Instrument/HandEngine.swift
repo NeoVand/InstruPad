@@ -120,7 +120,7 @@ struct HandEngine {
 
     mutating func frame(_ contacts: [PadFinger], at time: Double, duet: FlowMeter? = nil) -> [BeatEvent] {
         let map = config.map
-        let stepped = !config.free && (map.mode == .guided || map.mode == .snap)
+        let stepped = !config.free && map.mode.stepped
         let legacy = config.pressureCurve == nil
         let mode: MotionMode = config.pitchHeld || legacy ? .tremolo : (stepped ? .vibrato : .continuous)
         var settings = config.settings
@@ -281,7 +281,7 @@ struct HandEngine {
             } else if (stepped || crossedRow) && previous != hit.pitch {
                 let wide = abs(hit.pitch - v.sampledAt) >= 6
                 hit.updateStrikes(wide: wide)
-                if wide || map.mode == .snap { v.sampledAt = hit.pitch }
+                if wide || map.mode.restrikes { v.sampledAt = hit.pitch }
                 hit.velocity = touch?.velocity ?? unit(0.26 + 0.61 * z + 0.09 * f.y)
             }
             hit.x = f.x
@@ -763,7 +763,7 @@ final class HandPipeline: @unchecked Sendable {
         }
         if !contactsOnly {
             if gridPrimed && !waitingForClock && transport.anchor == nil &&
-                events.contains(where: { $0.hit.flowPart == nil && ($0.kind == .on || $0.repeatAttack) }) {
+                events.contains(where: { $0.hit.flowPart == nil && $0.startsNote }) {
                 rsGrid(output.synth.ptr, 0)
                 gridPrimed = false
             }

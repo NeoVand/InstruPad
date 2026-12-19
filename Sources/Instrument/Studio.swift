@@ -911,9 +911,7 @@ enum InputID: Hashable {
                 let (pressure, slide) = hit.mpeExpression(route: mpeRoute)
                 if event.kind == .off {
                     midi.end(hit.id)
-                } else if event.kind == .on || event.repeatAttack
-                    || (hit.strikes != nil && hit.source?.mode == .snap)
-                {
+                } else if event.startsNote {
                     let backing = hit.flowPart != nil
                     let velocity = backing ? hit.velocity * unit(flow.mix) : hit.velocity
                     midi.begin(

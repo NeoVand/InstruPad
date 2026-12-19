@@ -49,7 +49,7 @@ struct FlowMotif {
 
     mutating func hear(_ hit: Hit, at beat: Double, repeatAttack: Bool, map: Keymap) {
         let midi = Int(hit.pitch.rounded())
-        let crossed = (map.mode == .guided || map.mode == .snap) && call.last?.pitch != midi
+        let crossed = map.mode.stepped && call.last?.pitch != midi
         let strike = contact != hit.id || repeatAttack || crossed
         let strength = sqrt(unit(hit.touch?.level ?? hit.pressure))
         if strike {

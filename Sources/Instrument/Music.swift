@@ -46,6 +46,12 @@ enum PitchMode: String, CaseIterable, Codable {
     case glide = "Glide"
     case snap = "Snap"
     case free = "Free"
+    case strum = "Strum"
+
+    /// Snap and Strum start a complete new note on every settled crossing.
+    /// Guided can keep a bow singing underneath a separate plucked layer.
+    var restrikes: Bool { self == .snap || self == .strum }
+    var stepped: Bool { self == .guided || restrikes }
 }
 
 struct Keymap: Equatable, Codable {
@@ -70,7 +76,7 @@ struct Keymap: Equatable, Codable {
     func bend(_ x: Double, from origin: Double, free: Bool = false) -> Double {
         let lane = Double(count)
         let first = index(origin)
-        if (mode == .guided || mode == .snap) && !free { return Double(pitch(index(x))) }
+        if mode.stepped && !free { return Double(pitch(index(x))) }
         let distance = (x - origin) * lane
         let offset = (origin - center(first)) * lane * max(0, 1 - abs(distance))
         let p = unit(x) * lane - 0.5 - offset

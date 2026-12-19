@@ -62,8 +62,7 @@ struct MIDIScore {
                 if Task.isCancelled { return [] }
                 let tick = Int((min(Double(beats), max(0, event.beat)) * Double(MIDIWriter.ppq)).rounded())
                 var hit = event.hit
-                let attack = event.kind == .on || event.repeatAttack ||
-                    (event.kind == .move && hit.strikes != nil && hit.source?.mode == .snap)
+                let attack = event.startsNote
                 if event.kind == .off || attack { finish(hit.id, at: tick) }
                 guard event.kind != .off, tick < limit else { continue }
                 if hit.flowPart != .rhythm {

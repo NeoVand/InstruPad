@@ -26,7 +26,7 @@ struct TakeSummary {
         var active = [Int: Int]()
         var rhythm = false, hasVoice = false, hasChords = false, hasMelody = false
         var low = Double.infinity, high = -Double.infinity
-        for event in events where event.kind != .move || event.repeatAttack {
+        for event in events where event.kind != .move || event.startsNote {
             let hit = event.hit
             if let i = active.removeValue(forKey: hit.id) { spans[i].end = event.beat }
             guard event.kind != .off else { continue }

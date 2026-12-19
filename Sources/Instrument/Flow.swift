@@ -452,7 +452,7 @@ struct FlowEngine {
             })
         else { return [] }
         let note = Int(primary.pitch.rounded())
-        let step = leadID == primary.id && note != lead && (map.mode == .snap || map.mode == .guided)
+        let step = leadID == primary.id && note != lead && map.mode.stepped
         let newStrike = first || !fingers.contains(primary.id) || repeatAttack || step
         let changed = note != lead || leadID != primary.id
         let attack = newStrike || human.contains { !fingers.contains($0.id) }

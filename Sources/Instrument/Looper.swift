@@ -57,6 +57,12 @@ struct BeatEvent: Codable {
     enum Kind: String, Codable { case on, move, off }
 
     var repeatAttack: Bool { kind == .move && hit.phrase?.repeated == true }
+
+    // One finger ID may play many separately articulated notes. Use one
+    // boundary for recording, note displays, live MPE and MIDI files.
+    var startsNote: Bool {
+        kind == .on || repeatAttack || (kind == .move && hit.strikes != nil && hit.source?.mode.restrikes == true)
+    }
 }
 
 func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil) {
@@ -220,7 +226,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             let entry = timeline[$0]
             guard isTakeAudible(entry.track) else { return nil }
             var event = resolve(entry)
-            if event.repeatAttack { event.kind = .on }
+            if event.startsNote { event.kind = .on }
             return event
         }
     }
@@ -272,11 +278,11 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
 
     func record(_ event: BeatEvent, at time: Double? = nil) {
         // A finger planted before arming can start a take on its next
-        // pressure attack. Capture a complete voice at that moment.
+        // pressure attack or pluck. Capture a complete voice at that moment.
         // Unstamped keyboard events and timestamped sensor events must cross
         // a pending wrap before the armed/recording decision, on the same clock.
         let stamp = time ?? now
-        if armed && !playing && !followsClock && event.hit.flowPart == nil && (event.kind == .on || event.repeatAttack) {
+        if armed && !playing && !followsClock && event.hit.flowPart == nil && event.startsNote {
             play(at: stamp)
         }
         // A voice on the downbeat may reach the recorder just before its
@@ -295,7 +301,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             return
         }
         guard recording else { return }
-        let starts = event.repeatAttack && held[event.hit.id] == nil
+        let starts = event.kind == .move && event.startsNote && held[event.hit.id] == nil
         let beat = min(
             Double(beats) - 0.0001,
             max(take.last?.beat ?? 0, (stamp - anchor) / secondsPerBeat - Double(cycle * beats)))
@@ -332,7 +338,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         switch event.kind {
         case .on: direct[id] = event.hit
         case .move:
-            if direct[id] != nil || event.repeatAttack { direct[id] = event.hit }
+            if direct[id] != nil || event.startsNote { direct[id] = event.hit }
         case .off: direct[id] = nil
         }
         guard let punch, time <= punch.time else { return false }
@@ -747,7 +753,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             // has its own voice IDs until the original finger lifts.
             let event = timeline[i].event
             let hit = event.hit
-            if event.kind != .move || event.repeatAttack { edges.append(i) }
+            if event.kind != .move || event.startsNote { edges.append(i) }
             // A switch to a sampled instrument needs the interval since its
             // last sample start, even if the original layer was a synth.
             if event.kind == .on {
@@ -758,7 +764,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             } else if hit.strikes != nil, let origin = sampledAt[hit.id] {
                 let wide = abs(hit.pitch - origin) >= 6
                 timeline[i].wide = wide
-                if wide || hit.source?.mode == .snap { sampledAt[hit.id] = hit.pitch }
+                if wide || hit.source?.mode.restrikes == true { sampledAt[hit.id] = hit.pitch }
             }
         }
         playerTakes = players

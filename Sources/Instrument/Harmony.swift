@@ -39,7 +39,7 @@ struct NoteGuide {
         } else {
             rest = nil
         }
-        guard map.mode == .guided, !free else {
+        guard map.mode == .guided || map.mode == .strum, !free else {
             if !allowVibrato || current != lane { landing = x }
             lane = current
             direction = 0
@@ -210,7 +210,7 @@ extension Keymap {
         }
 
         let offset: Double
-        if mode == .guided || mode == .snap {
+        if mode.stepped {
             offset = translate(distance < 0.5 ? low : high)
         } else {
             let a = translate(low)

@@ -34,10 +34,10 @@ extension Hit {
         for (i, layer) in layers.enumerated() {
             let struck = Layer.struck.contains(layer.patch)
             // Leave the long pad underneath a new hammer, breath or bow.
-            // Explicit Snap still strikes the entire stack.
+            // Snap and Strum strike the entire stack.
             let pulse = phrase?.repeated == true && ![0, 4, 11, 28, 29, 33].contains(layer.patch)
             let oldSample = phrase == nil && wide && (12...15).contains(layer.patch)
-            if source?.mode == .snap || struck || pulse || oldSample {
+            if source?.mode.restrikes == true || struck || pulse || oldSample {
                 mask |= 1 << i
             }
         }
