@@ -421,6 +421,10 @@ struct Arpeggiator {
             serial += 2
             hit.id = serial
             hit.arpeggiated = true
+            // The clock supplies these attacks and gates, not the sweep
+            // that selected a pitch. Don't print its damper or attenuation.
+            hit.ring = nil
+            hit.stringGain = nil
             hit.strikes = nil
             hit.phrase?.repeated = false
             // The contact's strike is fixed at landing, but each new

@@ -53,6 +53,7 @@ struct HandEngine {
         var sampledAt: Double
         var aftertouch: AftertouchTracker
         var attack: PressureAttack?
+        var brush: StringBrush?
     }
     var config = HandConfig() {
         didSet {
@@ -230,7 +231,7 @@ struct HandEngine {
                 voices[f.id] = Voice(
                     hit: hit, guide: NoteGuide(origin: f.x, map: map), sampledAt: pitch,
                     aftertouch: AftertouchTracker(at: time),
-                    attack: nil)
+                    attack: nil, brush: map.mode == .strum ? StringBrush(f, at: time) : nil)
                 if settings.pressureRepeats.enabled, let curve = config.pressureCurve, phrase != nil {
                     voices[f.id]?.attack = PressureAttack(raw, curve: curve, at: time)
                 }
@@ -289,6 +290,7 @@ struct HandEngine {
             hit.pressure = z
             hit.touch = touch
             hit.neural = tones[f.id]
+            v.brush?.play(&hit, from: previous, finger: f, at: time, chord: chord, free: config.free)
             v.hit = hit
             voices[f.id] = v
             events.append(BeatEvent(beat: 0, kind: .move, hit: hit))

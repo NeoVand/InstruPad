@@ -38,6 +38,10 @@ struct Hit: Codable {
     // Playback-only, never stamped into a raw recording. The saved fader
     // belongs to PlaybackSound so old and new gestures behave identically.
     var takeLevel: Double? = nil
+    // A Strum crossing carries damping for the outgoing pitch and pick
+    // balance for the incoming one. Record both alongside raw pressure.
+    var ring: Float? = nil
+    var stringGain: Float? = nil
 
     // Preserve the scale degree for articulation and loop revoicing. Apply
     // the performer's signed deviation only when sounding the note.
@@ -89,6 +93,9 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         let id = Int32(hit.id * 4 + i)
         let midi = Float(hit.soundingPitch + Double(12 * layer.octave))
         let attack = event.kind == .move && (hit.strikes ?? 0) & (1 << i) != 0
+        if attack, let openness = hit.ring, hit.source?.mode == .strum {
+            rsRing(synth, id, openness)
+        }
         if (event.kind == .on || attack), let design = layer.design {
             let part = hit.flowPart != nil ? RSDuet : (hit.playbackInput == .chords ? RSChord : RSLead)
             // Start with the actual recipe, even when the audio thread
@@ -311,6 +318,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         captured.beat = beat
         if starts {
             captured.kind = .on
+            captured.hit.ring = nil
             captured.previous = nil
         }
         if captured.kind == .on {
@@ -325,6 +333,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     private func carry(_ hit: Hit, at index: Int) {
         var voice = hit
         voice.strikes = nil
+        voice.ring = nil
         voice.phrase?.repeated = false
         held[voice.id] = voice
         take.insert(BeatEvent(beat: 0, kind: .on, hit: voice), at: index)

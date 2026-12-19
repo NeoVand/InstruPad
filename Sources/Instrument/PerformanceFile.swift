@@ -227,6 +227,7 @@ private extension Hit {
             && (0...1.75).contains(chordLevel ?? 0)
             && layers.validVoices && (source?.isPlayable ?? true) && (neural?.isPlayable ?? true)
             && (0...1).contains(phrase?.link ?? 0)
+            && (0...1).contains(ring ?? 0) && (0...1).contains(stringGain ?? 1)
     }
 }
 

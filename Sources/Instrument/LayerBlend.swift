@@ -86,6 +86,7 @@ extension Hit {
     /// ceiling as the renderer. Even the loudest percussion fades immediately.
     var layerGains: SIMD3<Double> {
         var gains = voiceGains
+        if let stringGain { gains *= Double(stringGain) }
         if let takeLevel {
             for i in 0..<3 { gains[i] = min(1, gains[i]) * takeLevel }
         }

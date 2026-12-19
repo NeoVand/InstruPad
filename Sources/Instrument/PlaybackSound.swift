@@ -15,6 +15,7 @@ extension Hit {
         for i in layers.indices where !layers[i].route.allows(input) { layers[i].enabled = false }
         blend = input == .pad ? mode : nil
         strikes = nil
+        ring = nil
         phrase?.repeated = false
         return BeatEvent(beat: 0, kind: .move, hit: self, previous: previous)
     }
