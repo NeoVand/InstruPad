@@ -14,7 +14,7 @@ InstruPad is a native macOS instrument for an Apple trackpad and the Mac typing 
 
 ## Inside the 3.5 preview
 
-**Save the performance, including the touch.** Press **⌘S** to keep a playable .instrupad file with your takes, synth settings, recorded expression and mix. Open it with **⌘O**. Try a new sound while paused, restore a take with **⇧⌘Z**, or share the mix as a stereo WAV with **⌘E**. [Recording guide](Docs/Guide.md#save-and-reopen-a-performance)
+**Save the performance, including the touch.** Press **⌘S** to keep a playable .instrupad file with your takes, synth settings, recorded expression and mix. Open it with **⌘O**. Try a new sound while paused, restore a take with **⇧⌘Z**, or share the mix as a stereo WAV with **⌘E**. If you clear a loop by mistake, look under **Loop → Open Safety Copy…**. [Recording guide](Docs/Guide.md#save-and-reopen-a-performance)
 
 **Trade phrases with Duet.** Press **?**, choose **Duet** and drag the four mint keys to draw your melody. Click **Listen** to hear the reply. In the instrument, choose **Orbit → Answer → Mirror** and leave a gap after four rising notes. Orbit answers with a falling line shaped by your rhythm and touch.
 

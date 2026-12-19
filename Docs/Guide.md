@@ -49,7 +49,14 @@ Play a short tap, hold the next note and press slowly through the first click. *
 3. Press **⌘S** or click **Loop → Save Performance As…**. This creates an independent **.instrupad** file with the scale, tempo, original takes, mix, layer designs, pressure settings, arpeggiator and Duet. An empty performance saves just the setup. For audio you can play anywhere, export **⌘E** instead.
 4. Use **⌘O** to open a file. Review the sound, key, tempo and take count before confirming. Playback stays stopped. Audio hardware, MIDI routes, haptic cues and Discover ratings remain yours. **File → Swap with Previous Performance** switches back until you open another file or quit.
 
-InstruPad keeps autosaving your current session separately. Changes to your working session never update a saved file unless you save over it. Each file can hold up to 256 MB. Use **Restore recorded instruments** in the bars menu to undo sound changes across all loaded takes.
+InstruPad autosaves your working session separately. Changes never update a **.instrupad** file unless you save over it. Each file can hold up to 256 MB. Use **Restore recorded instruments** in the bars menu to undo sound changes across all loaded takes.
+
+### Get a take back
+
+- **Just pressed Undo?** Press **⇧⌘Z** before recording another take.
+- **Cleared the loop or opened the wrong song?** Choose **Loop → Open Safety Copy…** or use the File menu. Check the sound, key, BPM and take count. Opening the copy stops playback. **Swap with Previous Performance** lets you compare the two.
+- **Want to keep both versions?** Use **⌘S** to save each under its own name. The safety copy holds one snapshot. The first take gets a copy straight away. Later, replacing a nonempty set of takes preserves the music you had before the change. Adjusting a knob alone leaves that copy in place.
+- **Trouble saving?** If the working session is unreadable, InstruPad tries the safety copy on launch and tells you what happened. If saving fails as you quit, choose **Cancel** and use **⌘S** to save the performance elsewhere, or fix the problem and choose **Retry**.
 
 ## Play Silk
 
@@ -393,7 +400,7 @@ Each recorded gesture retains its original pitch and key. Changing to a scale of
 - **Sound** adjusts tone, vibrato and envelope times. **Effects** adjusts stereo delay, feedback, reverb, drive and compression. Echo sets the amount and Delay sets the beat division. Drag a knob up or right, hold Shift for fine changes, or double-click to reset. Press C to adjust the pressure response curve.
 - Press **,** for Tremolo or **.** for Echo. You can also click the shortcut beside either knob. **OFF** means the effect is bypassed. Tap again to hear your settings, even during playback.
 - During playback or pause, **←** and **→** or the preset menu switch the sound of held and upcoming notes. Choose an individual layer to change just that part. Timing, pressure, bends and the original takes are preserved. The new mix carries through to the next pass, relaunch and WAV export. Use **Restore recorded instruments** in the bars menu to return to the original sounds. Choose a different sound while stopped to play over the loop or record another part without changing earlier takes.
-- The loop-length menu chooses 1, 2, 4, 8 or 16 bars of 4/4 before recording. The current session and loop are restored on relaunch. The app keeps one working loop under ~/Library/Application Support/InstruPad. Export before clearing it. Effects are global and also shape existing takes.
+- The loop-length menu chooses 1, 2, 4, 8 or 16 bars of 4/4 before recording. The current session and loop are restored on relaunch. The app keeps a working session and one [safety copy](#get-a-take-back) on this Mac. Use **⌘S** before clearing a performance you want to keep. Effects are global and also shape existing takes.
 
 ## MIDI and touch hardware
 
