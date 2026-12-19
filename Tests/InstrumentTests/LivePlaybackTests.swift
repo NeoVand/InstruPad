@@ -14,6 +14,61 @@ final class LivePlaybackTests: XCTestCase {
         [.init(beat: start, kind: .on, hit: hit), .init(beat: end, kind: .off, hit: hit)]
     }
 
+    @MainActor func testKeyboardDownbeatAheadOfTimerStartsArmedTake() throws {
+        let s = Studio()
+        var now = 100.0
+        let loop = Looper(ptr: s.audio.synth.ptr, uptime: { now })
+        loop.onSave = {}
+        defer { loop.stop() }
+        loop.load([held(note(1))], persist: false)
+        loop.bars = 1
+        let length = Double(loop.beats) * loop.secondsPerBeat
+        // Simulate a delayed main run loop. No Timer can run while this
+        // synchronous keyboard callback is on the main thread.
+        loop.play()
+        loop.toggleRecord()
+        XCTAssertTrue(loop.armed)
+        now += length + 0.001
+        for event in held(note(2, .keys)) { loop.record(event) }
+        loop.stop()
+        let take = try XCTUnwrap(loop.snapshot().last)
+        XCTAssertEqual(loop.count, 2)
+        XCTAssertEqual(take.map(\.kind), [.on, .off])
+        XCTAssertEqual(take.first?.hit.id, 2)
+        XCTAssertLessThan(try XCTUnwrap(take.first?.beat), 0.01)
+    }
+
+    @MainActor func testFilterEditsLeaveOtherTakesIntactThroughBounceAndRestore() throws {
+        let s = Studio()
+        s.loop.onSave = {}
+        defer { s.loop.stop() }
+        let initial = try XCTUnwrap(SynthBank.scenes.first)
+        s.select(initial)
+        var piano = note(1), variant = note(2), third = note(3)
+        piano.layers = initial.layers
+        variant.layers = piano.layers
+        variant.layers[0].design = SynthEngine.electric.recipes[1]
+        third.layers = Scene.silk.layers
+        let original = [held(piano), held(variant), held(third)]
+        s.loop.load(original, persist: false)
+        s.loop.play()
+        s.scene.layers[0].design?.cutoff = 0.275
+        XCTAssertEqual(s.loop.sounding[-1]?.layers[0].design?.cutoff, 0.275)
+        XCTAssertEqual(s.loop.sounding[-2]?.layers[0], variant.layers[0])
+        XCTAssertEqual(s.loop.sounding[-3]?.layers[0], third.layers[0])
+        let saved = try JSONEncoder().encode(s.loop.instruments)
+        s.loop.stop()
+        s.loop.load(original, persist: false,
+                    instruments: try JSONDecoder().decode([PlaybackSound].self, from: saved))
+        let resolved = s.loop.score.filter { $0.kind == .on }
+        XCTAssertEqual(resolved.first { $0.hit.id == -1 }?.hit.layers[0].design?.cutoff, 0.275)
+        XCTAssertEqual(resolved.first { $0.hit.id == -2 }?.hit.layers[0], variant.layers[0])
+        XCTAssertEqual(resolved.first { $0.hit.id == -3 }?.hit.layers[0], third.layers[0])
+        s.loop.play()
+        s.selectPatch(SynthEngine.prism.rawValue, at: 0)
+        XCTAssertTrue(s.loop.sounding.values.allSatisfy { $0.layers[0].engine == .prism })
+    }
+
     @MainActor func testSwitchDuringGesturePreservesClockRoutingTouchAndLaterEvents() throws {
         let s = Studio()
         s.loop.onSave = {}

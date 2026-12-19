@@ -24,14 +24,25 @@ final class ClockWire {
         case .off: return noErr
         case .follow(let source):
             let listener: MIDIReceiveBlock = { events, _ in
-                for event in ClockMessage.decode(events) {
-                    // A DAW may submit an entire future buffer at once.
-                    let delay = event.time - ProcessInfo.processInfo.systemUptime
+                // A DAW may submit an entire future buffer at once. Schedule
+                // equal-time commands together so Continue can never overtake
+                // its song position, nor a first clock overtake Start.
+                let messages = ClockMessage.decode(events)
+                let now = ProcessInfo.processInfo.systemUptime
+                let submitted = DispatchTime.now()
+                var first = 0
+                while first < messages.count {
+                    let time = messages[first].time
+                    var end = first + 1
+                    while end < messages.count && messages[end].time == time { end += 1 }
+                    let packet = messages[first..<end]
+                    let delay = time - now
                     if delay > 0 {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { receive(event) }
+                        DispatchQueue.main.asyncAfter(deadline: submitted + delay) { packet.forEach(receive) }
                     } else {
-                        DispatchQueue.main.async { receive(event) }
+                        DispatchQueue.main.async { packet.forEach(receive) }
                     }
+                    first = end
                 }
             }
             if source.id == 0 {

@@ -52,6 +52,14 @@ struct PlaybackSound: Codable, Equatable {
         var replacement: Layer?
         var gain, pan: Double?
         var octave: Int?
+        // A musician can use the same slot for a different instrument on
+        // every pass. Only explicit patch choices replace the whole slot.
+        var tone: ToneEdit?
+    }
+    private struct ToneEdit: Codable, Equatable {
+        var patch: Int
+        var voice: String
+        var design: SynthDesign?
     }
     private var edits: [Int: Edit] = [:]
     private var blend: LayerBlend? = nil
@@ -65,11 +73,14 @@ struct PlaybackSound: Codable, Equatable {
             let prior = old.layers[i]
             guard slots.contains(i) || prior != part else { continue }
             if slots.contains(i) || prior.patch != part.patch || prior.enabled != part.enabled
-                || prior.route != part.route || prior.design != part.design
+                || prior.route != part.route
             {
                 edits[i] = Edit(replacement: part)
             } else {
                 var edit = edits[i] ?? Edit()
+                if prior.design != part.design {
+                    edit.tone = ToneEdit(patch: prior.patch, voice: prior.name, design: part.design)
+                }
                 if prior.gain != part.gain { edit.gain = part.gain }
                 if prior.pan != part.pan { edit.pan = part.pan }
                 if prior.octave != part.octave { edit.octave = part.octave }
@@ -91,6 +102,9 @@ struct PlaybackSound: Codable, Equatable {
                 hit.layers[i] = layer
             }
             guard hit.layers.indices.contains(i) else { continue }
+            if let tone = edit.tone, tone.patch == hit.layers[i].patch, tone.voice == hit.layers[i].name {
+                hit.layers[i].design = tone.design
+            }
             if let gain = edit.gain { hit.layers[i].gain = gain }
             if let pan = edit.pan { hit.layers[i].pan = pan }
             if let octave = edit.octave { hit.layers[i].octave = octave }
