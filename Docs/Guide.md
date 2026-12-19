@@ -47,7 +47,7 @@ Play a short tap, hold the next note and press slowly through the first click. *
 **Pick up a chord before the downbeat.** While a loop plays, press **R** and start your next chord or fingertip note just before the loop comes around. The new take starts with the notes still sounding, including common tones you keep through a chord change. Duet and Arp enter on their next attacks.
 
 1. Press **R** and play a phrase. When the pass ends, use **P** to pause and resume. Play or pause to try a different sound on the recording. Click the square to rewind before choosing an instrument for the next overdub.
-2. Press **⌘Z** to remove one take, or **⇧⌘Z** to bring it back with its mix. Finish or disarm recording first. Redo lasts until the next recorded take, a replacement loop or quitting.
+2. Press **⌘Z** to remove one take, or **⇧⌘Z** to bring it back with its mix. Finish or disarm recording first. Redo lasts until the next recorded or added take, a replacement loop or quitting.
 3. Press **⌘S** or click **Loop → Save Performance As…**. This creates an independent **.instrupad** file with the scale, tempo, original takes, mix, layer designs, pressure settings, arpeggiator and Duet. An empty performance saves just the setup. For audio you can play anywhere, export **⌘E** instead.
 4. Use **⌘O** to open a file. Review the sound, key, tempo and take count before confirming. Playback stays stopped. Audio hardware, MIDI routes, haptic cues and Discover ratings remain yours. **File → Swap with Previous Performance** switches back until you open another file or quit.
 
@@ -63,6 +63,31 @@ Click the take count beside **Loop**, choose **Loop → Mix recorded takes** or 
 - Choose a sound on a row to give that take its own layers. The pin keeps them in place while you change the main synth during playback. Unpin to follow future changes. A recorded Duet partner keeps its own instruments. The main envelope and effects still shape the whole mix.
 - Choose **Restore recorded layers** in a row to return to its original voices. **Reset mix** returns levels to 100% and clears pins, solos and mutes while keeping the assigned sounds. **⌘S** saves all takes including muted ones. **⌘E** exports what the mix lets through.
 - **In Perform**, press **⌘T** without lifting your playing hand. On **Select**, use **↑ ↓** to pick a take. Move with **← →** to Level, Mute, Solo, Pin or Use live layers. **↑** turns an option on and **↓** turns it off. On **Use live layers**, **↑** assigns and pins your current layers and **↓** restores the recorded voices. **Tab** leaves Live controls.
+
+### Add Duet to a recording
+
+Play a short melody and leave gaps. You can record the melody and number keys together or on separate passes. Finish recording and return to Controls. Live Duet can stay off.
+
+1. Press **⌘T → Add Duet**. **All audible** follows your unmuted player parts, respecting solos. To borrow the rhythm of a muted take, choose its number under **Follow**. Earlier Duet parts never feed back into the next partner.
+2. Press play. The upper row shows your notes. The lower row shows the proposed part. Try **Percussion → Sway**, then **Tines → Answer → Echo**. Adjust **Fill** and switch **Preview** off and on to compare. **Latch** keeps the pulse through long gaps. The main **Duet mix** controls the shared return.
+3. Choose **Add take** to keep the new part with its own fader. If you already have solos, the partner joins them. Use the back arrow to leave without adding anything. The preview stays out of saves, MIDI and WAV exports.
+4. Try another partner. Each one follows the same performance in your current key. The live Duet settings stay independent. **⌘Z** removes the last take and stops playback. **⇧⌘Z** restores it until you add or record another take.
+
+<img src="Images/duet-take.png" alt="A mint melody above a proposed percussion part in Sway, with Preview enabled" width="490">
+
+#### Play Backshore
+
+[Watch the score with sound](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/Backshore.mp4) · [Listen in stereo](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Audio/Backshore.m4a) · [Download the editable performance](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Examples/Backshore.zip)
+
+Unzip the download, open **Backshore.instrupad** with **⌘O** and press **P**. The first take has Silk over **4 3 2 1** in A major at 90 BPM. The lesson plays two bars at a time, then all four bars together. To try your own arrangement, solo take 1 and open **Add Duet**. Try **Orbit → Answer → Mirror** with **Fill** near 70%.
+
+| Time | Parts you hear | What to listen for |
+| --- | --- | --- |
+| 0:00 | Silk | Three melody notes over each sustained chord. |
+| 0:05 | Silk and Percussion | Hear the low taps under a lighter shaker. |
+| 0:11 | Silk and Ambient | The harmony swells gently behind the lead. |
+| 0:16 | Silk and Tines | Echo answers the rhythm of each short phrase. |
+| 0:21 | All four takes | Mute take 1 in the file to play your own lead. |
 
 ### Play Harbor Lights
 
@@ -150,7 +175,7 @@ Try **Felt** with **Ripple** in D major pentatonic. Hold **1** and play **H J K*
 
 **R** captures your playing and Duet together. When the take comes around, a recorded part takes over from a hands-free Duet latch or Arp Hold. This keeps the same phrase from playing twice. Held fingers and keys stay live. Both switches remain available for your next entrance. The take keeps its accompaniment when you turn off Duet or switch lead sounds. **Esc** stops everything. **⌘E** exports the loop with both parts.
 
-Duet holds each automatic harmony through the bar, checking every new note against the notes still ringing. It learns recurring intervals from up to 128 recent lead notes on this Mac. It listens only to live input. Its musical history stays in memory and resets on quit or a key map change. Settings persist with your session.
+Duet holds each automatic harmony through the bar, checking every new note against the notes still ringing. It learns recurring intervals from up to 128 recent lead notes on this Mac. Live Duet listens only to your hands. [Add Duet](#add-duet-to-a-recording) runs a separate partner on a recorded performance. The live partner’s musical history stays in memory and resets on quit or a key map change. Settings persist with your session.
 
 ## Play a phrase without lifting
 
