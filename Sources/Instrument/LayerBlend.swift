@@ -62,7 +62,7 @@ extension Hit {
 
     /// Compact only the routed, audible slots. A lone melody over two
     /// keyboard parts must stay in place all the way to full pressure.
-    var layerGains: SIMD3<Double> {
+    var voiceGains: SIMD3<Double> {
         var gains = SIMD3<Double>.zero
         var slots = SIMD3<Int>(repeating: 0)
         var count = 0
@@ -79,6 +79,16 @@ extension Hit {
         else { return gains }
         let weights = blend.weights(at: layerPosition, count: count)
         for i in 0..<count { gains[slots[i]] *= weights[i] }
+        return gains
+    }
+
+    /// Apply the take fader after articulation, blend and the same per-slot
+    /// ceiling as the renderer. Even the loudest percussion fades immediately.
+    var layerGains: SIMD3<Double> {
+        var gains = voiceGains
+        if let takeLevel {
+            for i in 0..<3 { gains[i] = min(1, gains[i]) * takeLevel }
+        }
         return gains
     }
 }

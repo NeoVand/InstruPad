@@ -35,6 +35,9 @@ struct Hit: Codable {
     // A played step may be several octaves above its source finger.
     // Project that step onto the correct scale lane in a recorded take.
     var arpeggiated: Bool? = nil
+    // Playback-only, never stamped into a raw recording. The saved fader
+    // belongs to PlaybackSound so old and new gestures behave identically.
+    var takeLevel: Double? = nil
 
     // Preserve the scale degree for articulation and loop revoicing. Apply
     // the performer's signed deviation only when sounding the note.
@@ -67,7 +70,9 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     if color?.bowPitch ?? 0 > 0 {
         // Each slot carries the same two musicians. Share their level across
         // the audible parts so stacking patches doesn't triple the section.
-        let weight = Float(1 / max(1, gains.sum()))
+        // Don't let a lower track level bring in MORE bow and breath.
+        let voices = hit.takeLevel == nil ? gains : hit.voiceGains
+        let weight = Float(1 / max(1, voices.sum()))
         color?.bodyLayer *= weight
         color?.airLayer *= weight
     }
@@ -201,10 +206,15 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     var tremoloBypassed = false {
         didSet { if oldValue != tremoloBypassed { revoice(map) } }
     }
-    var score: [BeatEvent] { timeline.map(resolve) }
+    private(set) var hasSolos = false
+    var score: [BeatEvent] {
+        timeline.compactMap { isTakeAudible($0.track) ? resolve($0) : nil }
+    }
     var noteEdges: [BeatEvent] {
-        edges.map {
-            var event = resolve(timeline[$0])
+        edges.compactMap {
+            let entry = timeline[$0]
+            guard isTakeAudible(entry.track) else { return nil }
+            var event = resolve(entry)
             if event.repeatAttack { event.kind = .on }
             return event
         }
@@ -414,14 +424,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
                 active[entry.event.hit.id] = entry.event.kind == .off ? nil : entry
                 next += 1
             }
-            for (id, entry) in active {
-                var event = resolve(entry)
-                event.kind = .on
-                event.previous = nil
-                event.hit.strikes = nil
-                sounding[id] = event.hit
-                perform(event, on: ptr)
-            }
+            for (_, entry) in active where isTakeAudible(entry.track) { chase(entry) }
         }
         let timer = Timer(timeInterval: 0.003, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer, forMode: .common)
@@ -498,31 +501,95 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
 
     func snapshot() -> [[BeatEvent]] { takes }
 
+    func isTakeAudible(_ index: Int) -> Bool {
+        guard instruments.indices.contains(index) else { return false }
+        let strip = instruments[index].mix
+        return strip.level > 0 && !strip.muted && (!hasSolos || strip.solo)
+    }
+
+    func setTakeMix(_ strip: TakeMix, at index: Int) {
+        guard instruments.indices.contains(index), (0...1).contains(strip.level) else { return }
+        var updated = instruments
+        updated[index].mix = strip
+        setInstruments(updated)
+    }
+
+    func setTakeScene(_ scene: Scene?, at index: Int) {
+        guard instruments.indices.contains(index), scene?.isPlayable ?? true else { return }
+        var updated = instruments
+        var sound = PlaybackSound()
+        sound.mix = instruments[index].mix
+        sound.mix.pinned = scene != nil
+        if let scene {
+            sound.change(from: scene, to: scene, replacing: Set(scene.layers.indices))
+        }
+        updated[index] = sound
+        setInstruments(updated)
+    }
+
+    func resetTakeMix() {
+        var updated = instruments
+        for i in updated.indices { updated[i].mix = TakeMix() }
+        setInstruments(updated)
+    }
+
+    func clearSolos() {
+        var updated = instruments
+        for i in updated.indices { updated[i].mix.solo = false }
+        setInstruments(updated)
+    }
+
     // Only the takes that exist when the change is made follow the new sound.
     // An overdub can still have its own instrumentation.
     func changeSound(from old: Scene, to scene: Scene, replacing slots: Set<Int>) {
         guard playing || paused, count > 0, !slots.isEmpty || old.layers != scene.layers || old.layerMode != scene.layerMode
         else { return }
         var mix = instruments
-        for i in mix.indices {
+        for i in mix.indices where !mix[i].mix.pinned {
             mix[i].change(from: old, to: scene, replacing: slots)
         }
         setInstruments(mix)
     }
 
     func restoreInstruments() {
-        setInstruments(Array(repeating: PlaybackSound(), count: takes.count))
+        var original = Array(repeating: PlaybackSound(), count: instruments.count)
+        for i in original.indices { original[i].mix = instruments[i].mix }
+        setInstruments(original)
+    }
+
+    // Chase the latest pressure and pitch without replaying old attacks,
+    // previous mixer transitions or the last repeated strike.
+    private func chase(_ entry: Entry) {
+        var event = resolve(entry)
+        event.kind = .on
+        event.previous = nil
+        event.hit.strikes = nil
+        sounding[event.hit.id] = event.hit
+        perform(event, on: ptr)
     }
 
     private func setInstruments(_ mix: [PlaybackSound]) {
         guard instruments != mix else { return }
+        let previous = instruments
         instruments = mix
-        // No seek, transport restart, or scan of the recorded motion data.
+        hasSolos = mix.contains { $0.mix.solo }
+        // Keep following muted notes in active, but don't feed a silent
+        // player to the synth, the touch display, or the stereo export.
         for (id, entry) in active {
-            guard let prior = sounding[id] else { continue }
-            let hit = resolve(entry).hit
-            switchLayers(from: prior, to: hit, on: ptr)
-            sounding[id] = hit
+            if !isTakeAudible(entry.track) {
+                if let prior = sounding.removeValue(forKey: id) {
+                    var quiet = prior
+                    quiet.layers = []
+                    switchLayers(from: prior, to: quiet, on: ptr)
+                }
+            } else if let prior = sounding[id] {
+                guard previous[entry.track] != mix[entry.track] else { continue }
+                let hit = resolve(entry).hit
+                switchLayers(from: prior, to: hit, on: ptr)
+                sounding[id] = hit
+            } else {
+                chase(entry)
+            }
         }
         onMixChange()
     }
@@ -540,6 +607,8 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
                 && (58...90).contains(adapted.wind) ? adapted : DepthHarmony.voice(melody: melody, map: map)
         }
         event.hit.phrase?.hand = Int32(entry.track + 1)
+        let level = instruments[entry.track].mix.level
+        if level < 1 { event.hit.takeLevel = level }
         if let previous = event.previous, !instruments[entry.track].isOriginal {
             // A playback override must affect both sides of a recorded edit.
             // Otherwise a muted layer could leave its replacement hanging.
@@ -584,7 +653,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     @ObservationIgnored private var map = Keymap()
     func revoice(_ map: Keymap) {
         self.map = map
-        for (id, entry) in active {
+        for (id, entry) in active where isTakeAudible(entry.track) {
             var hit = resolve(entry).hit
             hit.strikes = nil
             sounding[id] = hit
@@ -593,6 +662,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     }
     private func makeScore() {
         defer { revision &+= 1 }
+        hasSolos = instruments.contains { $0.mix.solo }
         // A single planted finger can start multiple overdubs. Reassign
         // collisions from the top of the available signed layer-ID range.
         var used = Set<Int>()
@@ -687,11 +757,12 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         }
         while next < timeline.count && timeline[next].event.beat <= position {
             let entry = timeline[next]
+            next += 1
+            active[entry.event.hit.id] = entry.event.kind == .off ? nil : entry
+            guard isTakeAudible(entry.track) else { continue }
             let e = resolve(entry)
             perform(e, on: ptr)
             sounding[e.hit.id] = e.kind == .off ? nil : e.hit
-            active[e.hit.id] = e.kind == .off ? nil : entry
-            next += 1
         }
     }
 }

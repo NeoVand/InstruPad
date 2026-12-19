@@ -222,7 +222,7 @@ private extension Hit {
     var isPlayable: Bool {
         // Resonator has four consecutive Int32 slots per ID. Leave space
         // above the file's high-water mark for the next live performance.
-        (1...100_000_000).contains(id) && (0...160).contains(pitch)
+        takeLevel == nil && (1...100_000_000).contains(id) && (0...160).contains(pitch)
             && normalized(velocity, pressure, slide, x, touch?.level ?? 0, touch?.input ?? 0, flowMix ?? 0)
             && (0...1.75).contains(chordLevel ?? 0)
             && layers.validVoices && (source?.isPlayable ?? true) && (neural?.isPlayable ?? true)

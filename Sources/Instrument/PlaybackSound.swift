@@ -45,6 +45,15 @@ extension Hit {
     }
 }
 
+/// The fader controls one recorded performance, including its Duet parts.
+/// Muting, soloing and locking its voices never rewrite the player's gestures.
+struct TakeMix: Codable, Equatable {
+    var level: Double = 1
+    var muted = false
+    var solo = false
+    var pinned = false
+}
+
 /// Sparse, non-destructive changes to one take. A mixer move on its own
 /// must not replace the different instruments recorded on different passes.
 struct PlaybackSound: Codable, Equatable {
@@ -63,10 +72,18 @@ struct PlaybackSound: Codable, Equatable {
     }
     private var edits: [Int: Edit] = [:]
     private var blend: LayerBlend? = nil
+    // Keep the old encoding for untouched music, including legacy loops.
+    private var strip: TakeMix?
+    var mix: TakeMix {
+        get { strip ?? TakeMix() }
+        set { strip = newValue == TakeMix() ? nil : newValue }
+    }
+    private(set) var assignedName: String?
     var isOriginal: Bool { edits.isEmpty && blend == nil }
 
     var isPlayable: Bool {
-        edits.allSatisfy { index, edit in
+        guard (0...1).contains(mix.level), (assignedName?.utf8.count ?? 0) <= 512 else { return false }
+        return edits.allSatisfy { index, edit in
             guard (0..<3).contains(index), (-2...2).contains(edit.octave ?? 0),
                 (0...1).contains(edit.gain ?? 0), (-1...1).contains(edit.pan ?? 0),
                 edit.replacement?.isPlayable ?? true, (edit.replacement?.gain ?? 0) <= 1 else { return false }
@@ -77,6 +94,11 @@ struct PlaybackSound: Codable, Equatable {
     }
 
     mutating func change(from old: Scene, to scene: Scene, replacing slots: Set<Int>) {
+        if slots.count == scene.layers.count {
+            assignedName = scene.name
+        } else if !slots.isEmpty || zip(old.layers, scene.layers).contains(where: { $0.patch != $1.patch }) {
+            assignedName = nil
+        }
         if old.layerMode != scene.layerMode || slots.count == scene.layers.count {
             blend = scene.layerMode
         }
