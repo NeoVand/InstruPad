@@ -16,6 +16,10 @@ InstruPad is a native macOS instrument for an Apple trackpad and the Mac typing 
 
 **Start with a note that fits your hand.** Press **? → Trackpad**, drag to choose your first note and click **Listen**. Follow a slide on Silk as both clicks add harmony. In Perform, press **⌥C**, make one slow swell and lift. Play with **←** and **→** to compare your original and fitted curves. **⌥C** keeps the fit. **C** cancels. [Watch the same phrase on both curves · 20 seconds](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/SilkPressure.mp4) · [Tune your touch](Docs/Guide.md#tune-your-touch)
 
+**Strum the glass.** Choose **Silk**, press **⌥S** and sweep one finger across the pad in Perform. Play high to let the strings ring, low to damp them. Hold **1** and the chord tones carry over. Press **? → Strum** to hear both strokes.
+
+[Watch the two gestures · 19 seconds](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/Strum.mp4) · [Play both recordings](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Examples/Strum.zip) · [Strum guide](Docs/Guide.md#strum-the-trackpad)
+
 **Save the performance, including the touch.** Press **⌘S** to keep a playable .instrupad file with your takes, synth settings, recorded expression and mix. Open it with **⌘O**. Try a new sound while paused, restore a take with **⇧⌘Z**, or share the mix as a stereo WAV with **⌘E**. If you clear a loop by mistake, look under **Loop → Open Safety Copy…**. [Recording guide](Docs/Guide.md#save-and-reopen-a-performance)
 
 **Play over your own backing.** Press **⌘T** to mix individual takes. Mute the melody and play your own, solo a pair of parts or pin one to a different synth while the loop runs. In Perform the same shortcut puts the mixer on the arrow keys. [Hear four mixes of Harbor Lights](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Audio/HarborLights.m4a) · [Try it with three editable takes](Docs/Guide.md#play-harbor-lights)

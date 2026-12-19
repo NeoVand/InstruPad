@@ -8,7 +8,7 @@ Open the app in Finder or run `open dist/InstruPad.app` after [building](#build)
 
 ## Explore the 3.5 preview
 
-Click the **graduation cap** or press **?**. The eleven illustrated lessons start with a single finger and go through MIDI sync. On **Trackpad**, drag to choose your first note and click **Listen**. Follow the dot on Silk. It slides two notes, returns and holds as the first click brings in Body and the second adds Air. The example uses your key and scale. It plays locally, outside your loop and MIDI output.
+Click the **graduation cap** or press **?**. The twelve illustrated lessons start with a single finger and go through MIDI sync. On **Trackpad**, drag to choose your first note and click **Listen**. Follow the dot on Silk. It slides two notes, returns and holds as the first click brings in Body and the second adds Air. The example uses your key and scale. It plays locally, outside your loop and MIDI output.
 
 Choose **Fit touch** to [tune the pressure range](#tune-your-touch) or go to **Mac keys** to add chords. Watch the [Low Sun walkthrough](../Docs/Video/LowSun.mp4) to hear the new voices together.
 
@@ -116,6 +116,23 @@ Choose **Silk**, turn **Duet** off and press **Return**. Try a short tap on the 
 In **Silk**, layer A models a string with sixteen vibrating modes. The pluck point, two directions of vibration and a resonant body shape the attack. Pressure, motion and the gesture model change how the bow sustains the string. Layer B adds the attack of a recorded upright. Lower B to hear the string on its own. Layer C gives the Mac number keys a softer pad behind the piano.
 
 To try the pressure harmonies before playing, click **1 Body** or **2 Air** in Controls. **2 Air** plays a single note, brings in a cello, adds a flute, then lets them go in reverse. The preview stays out of recordings and external MIDI. It is unavailable while a loop is armed or recording.
+
+## Strum the trackpad
+
+[Watch Foam Lines and Skip Stone · 19 seconds](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/Strum.mp4) · [Download both editable performances](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Examples/Strum.zip)
+
+Press **? → Strum → Listen**. Select **Damped**, then **Open**. The same stroke plays on Silk with a different length of ring. Try **Solo**, then **1**, **4** or **5**. Mint strings belong to the chord. Select **Use Strum** to change just the pitch mode. If Arp is taking the pad, the guide offers **Arp → Chords** first.
+
+<img src="Images/learn-strum.png" alt="Strum lesson showing the ringing D, F sharp and A strings over chord 1" width="680">
+
+1. Choose **Silk**, **D** and **Major pentatonic**. Press **Return** for Perform. With Strum selected, brush one fingertip to the right through four or five notes. Sweep near the top to leave strings ringing behind you. Play near the bottom to damp them. Both rows of Octave split have a full range of damping.
+2. Hold **1** and sweep again. The thin gold lines mark chord tones. Those strings ring longer. Passing notes sound lighter. Settle on one for a fraction of a second to bring it forward as a melody. Click the **Chords** fader label to silence the keyboard and keep that control under your left hand.
+3. At the same pressure, sweep faster for a brighter attack. Reverse direction. Crossing a ringing string again damps it before the new pluck. Use **Release** to adjust the tails. At the deepest click, pull sideways to bend one note while the other strings keep their tuning.
+4. Press **⌥S** to return to your previous pitch mode. Press again to bring Strum back. You can switch between Guided, Snap and Strum while holding a chord. The pitch menu in **Sound** works with any preset.
+
+**Play along.** Unzip the two examples. Use **⌘O** and **P** to hear either one. *Foam Lines* uses Silk at 90 BPM. Hold one chord per bar, **1 5 4 6**. At seven seconds the player pulls A up toward B and returns. *Skip Stone* uses Moon Pool at 120 BPM. Try **5 3 2 1**, with two quick strokes and a rest.
+
+The film animates the actual [simulated contacts and key presses](../Tests/InstrumentTests/StrumStudy.swift). Reopening the recordings reproduces the touch dynamics and string damping. A MIDI file carries separate note attacks and velocities. The receiving instrument supplies its own release. Use WAV to keep the exact overlapping string sound.
 
 ## Play two octaves in the same column
 
@@ -291,7 +308,7 @@ The engine also reduces the grain distortion and high-frequency noise in the voi
 
 With Neural enabled and Discover closed, **V** cycles through three sources for trackpad notes. **Hand** follows each finger and uses Fade. **Hold** takes a rocking gesture and keeps its rhythm across fingers and lifts. Rock again to change it. The clock alone never starts a note. **Sync** follows a playing loop, then a latched Duet groove, then the tempo dial. At 1× there is one cycle per beat. Try Sync with Pulse at 2×, or Hold with Pan at ½×.
 
-Select **Hand** and press **U** and **Return**. In Guided or Snap, hold a note, then rock in place for a couple of cycles. Start with small strokes and gradually make them wider. Each finger has its own oscillator. Your rhythm sets the speed, the width of the stroke sets the depth and the oscillator fades smoothly when you stop. The default keeps finger vibrato off, so rocking leaves the scale pitch steady.
+Select **Hand** and press **U** and **Return**. In Guided, Strum or Snap, hold a note, then rock in place for a couple of cycles. Start with small strokes and gradually make them wider. Each finger has its own oscillator. Your rhythm sets the speed, the width of the stroke sets the depth and the oscillator fades smoothly when you stop. The default keeps finger vibrato off, so rocking leaves the scale pitch steady.
 
 Press **E** to cycle destinations while playing. **Flow** sweeps the harmonics and moves the stereo image a quarter cycle out of phase. **Tone** sweeps just the harmonics and filter. **Pan** moves the note between speakers. **Pulse** swells and softens the note. **Motion LFO** adjusts the destination, rate relative to your rhythm (½×, 1× or 2×), depth and fade. The default fade lasts 0.48 s.
 
@@ -303,7 +320,7 @@ Choose **Silk** or press **U** for Undertow and **Return** to play. Start near t
 
 1. Roll from your fingertip onto the pad of your finger. The shape around the note follows the estimated contact ellipse. With Neural on, the widening contact blends a second timbre into that note. Set the destination at the upper right of **Neural Expression** and dial in **Area Blend**.
 2. Press to the first click for **Body**, a bowed cello part. The second click keeps Body and brings in **Air**, a flute with a short glass accent. Ease off one stage at a time. All 19 patches respond, even with Neural and Duet off. Set either knob in **Pressure** to zero to silence that part.
-3. With Neural on and **Guided** or **Snap** selected, hold the second click until you see **PULL**. Keep pressing while pulling left or right beyond 2.5% of the pad width. Hold past that point for 48 ms to start the bend. You can then ease off while bent. Return to the center for unison. Releasing the click before pulling cancels the bend. Full range takes 20% of the pad width. **Pull** defaults to two semitones each way. Set it to zero to keep the layers without the bend.
+3. With Neural on and **Guided**, **Strum** or **Snap** selected, hold the second click until you see **PULL**. Keep pressing while pulling left or right beyond 2.5% of the pad width. Hold past that point for 48 ms to start the bend. You can then ease off while bent. Return to the center for unison. Releasing the click before pulling cancels the bend. Full range takes 20% of the pad width. **Pull** defaults to two semitones each way. Set it to zero to keep the layers without the bend.
 
 On the middle D in D major pentatonic, listen for A below and F♯ above. Switch to natural minor for F instead. The two parts choose notes from your scale, leaving space around the other fingers. Hold **1–7** on the Mac keyboard to guide them with a chord. Changing chords can move either part while the lead stays put. A pull bends the lead against the held harmony. The new parts are internal to the synth. Your external MPE controller stream keeps the original finger count. Takes store the harmony for playback and export. Older takes retain their original [pressure resonances](Audio/touch.m4a).
 
@@ -356,7 +373,7 @@ Use enhanced trackpad input for the most detail. In AppKit mode the initial cont
 
 Start with **U** and **Return**. Rest a finger lightly on a note, lean into it, then ease off. The attack responds right away. Holding a firm press for about 1.3 seconds adds resonance, sustain and a wider stereo image. In Undertow, the fourth and sixth harmonics grow more prominent during the second half of the press. The Bloom meter follows the buildup.
 
-To add finger vibrato in **Guided** or **Snap**, raise **Finger Vib** under Motion LFO. Try 12 cents for a light shimmer. Rock one fingertip side to side or up and down. The first two turns establish the center and rate. Each finger bends its own note with the actual direction and width of the stroke. An automatic vibrato fades back while you play your own. Small changes in contact area are smoothed to keep the note ringing. Hold still to return to the scale note. For a continuous slide, hold **Shift** or select **Glide**.
+To add finger vibrato in **Guided**, **Strum** or **Snap**, raise **Finger Vib** under Motion LFO. Try 12 cents for a light shimmer. Rock one fingertip side to side or up and down. The first two turns establish the center and rate. Each finger bends its own note with the actual direction and width of the stroke. An automatic vibrato fades back while you play your own. Small changes in contact area are smoothed to keep the note ringing. Hold still to return to the scale note. For a continuous slide, hold **Shift** or select **Glide**.
 
 Each pitch class has its own tint across the ocean. The number beneath an active lane name shows the bend in cents relative to that scale note. The guide bends with it. Finger position, calibrated level, motion, pressure bloom and the eight predicted partials shape the water nearby. This is a visualization of the performance controls.
 
@@ -426,6 +443,7 @@ Gesture time covers the performance queue, neural prediction and synth submissio
 | A S D F G H J K L ; ’ | The 11 displayed notes, using physical US home-row positions. |
 | 1 through 7 | In-scale chords. Each new voicing considers the preceding chord. |
 | ⌥A | Switch Arp on or off. |
+| ⌥S | Toggle [Strum](#strum-the-trackpad) and the previous pitch mode. |
 | ⌥1 / ⌥2 / ⌥3 | Open the synth controls for A, B or C. |
 | 8 / 9 / 0 | Toggle Duet, cycle styles or change partner. With the pressure editor open, 0 resets the curve. |
 | ⌥↓ / ⌥↑ | Lower or raise the Chords fader. |
@@ -485,7 +503,7 @@ Assign each part a sound in your music app. In Ableton Live, import the **Tracks
 
 <img src="Images/midi-lead.png" alt="MPE with only the melody included and Neural timbre going to CC74" width="410">
 
-**MPE** writes the pitched parts to one expressive track. Each held note gets its own channel, pressure, pitch bend and CC74. A Guided slide stays continuous. Snap and pressure repeats start new notes. Choose the CC74 source for this file without changing your live settings. Drums are available in Tracks. If only drums are selected, include a pitched part to enable MPE.
+**MPE** writes the pitched parts to one expressive track. Each held note gets its own channel, pressure, pitch bend and CC74. A Guided slide stays continuous. Snap, Strum and pressure repeats start new notes. Choose the CC74 source for this file without changing your live settings. Drums are available in Tracks. If only drums are selected, include a pitched part to enable MPE.
 
 Use an importer that preserves per-channel expression. Set the receiving synth to the lower MPE zone with a **±48 semitone** bend range on channels **2–16**. The file includes that setup, but some receivers need it set manually. The same 15-note limit applies as in live playing. Duet yields to your own notes under heavy overlap.
 
