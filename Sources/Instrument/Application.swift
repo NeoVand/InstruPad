@@ -124,14 +124,39 @@ import SwiftUI
     }
 }
 
+/// AppKit can ask again during a modal alert or while closing the last window.
+/// Only an approved exit consumes the request. A cancelled exit can be retried.
+final class QuitRequest {
+    enum Choice { case retry, cancel, discard }
+    private(set) var checking = false
+    private(set) var approved = false
+
+    func approve(filesBusy: Bool, save: () -> String?, ask: (String) -> Choice,
+                 relaunch: (() throws -> Void)? = nil) throws -> Bool {
+        if approved { return true }
+        guard !checking, !filesBusy else { return false }
+        checking = true
+        defer { checking = false }
+        saving: while let issue = save() {
+            switch ask(issue) {
+            case .retry: continue
+            case .cancel: return false
+            case .discard: break saving
+            }
+        }
+        try relaunch?()
+        approved = true
+        return true
+    }
+}
+
 final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     let studio = Studio()
     private var window: NSWindow!
     private var monitor: Any?
     private let pad = TrackpadView()
-    #if !APP_STORE
-    private var restarting = false
-    #endif
+    private let quit = QuitRequest()
+    private var relaunch: (() throws -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let screen = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1440, height: 900)
@@ -224,6 +249,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         file.addItem(withTitle: "Open Performance…", action: #selector(openPerformance), keyEquivalent: "o").target = self
         file.addItem(withTitle: "Save Performance As…", action: #selector(savePerformance), keyEquivalent: "s").target = self
         file.addItem(withTitle: "Swap with Previous Performance", action: #selector(swapPerformance), keyEquivalent: "").target = self
+        file.addItem(withTitle: "Open Safety Copy…", action: #selector(openSafetyCopy), keyEquivalent: "").target = self
         file.addItem(.separator())
         file.addItem(withTitle: "Export loop as WAV…", action: #selector(export), keyEquivalent: "e").target = self
         file.addItem(.separator())
@@ -251,6 +277,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(redo): return available && studio.loop.canRedo
         case #selector(openPerformance), #selector(savePerformance): return available && studio.canTransfer
         case #selector(swapPerformance): return available && studio.canTransfer && studio.previousPerformance != nil
+        case #selector(openSafetyCopy): return available && studio.canTransfer && studio.hasSafetyCopy
         case #selector(export): return available && studio.loop.count > 0 && studio.canTransfer
         default: return true
         }
@@ -258,6 +285,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @MainActor @objc private func openPerformance() { studio.openPerformance() }
     @MainActor @objc private func savePerformance() { studio.savePerformance() }
     @MainActor @objc private func swapPerformance() { studio.swapPerformance() }
+    @MainActor @objc private func openSafetyCopy() { studio.openSafetyCopy() }
     @objc private func undo() { studio.loop.undo() }
     @objc private func redo() { studio.loop.redo() }
     @objc private func export() { studio.export() }
@@ -278,22 +306,17 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     #else
     @MainActor @objc private func restart() {
-        guard !restarting, window.attachedSheet == nil else { return }
-        guard !studio.exporting, !studio.transferring else {
-            studio.notice = "Wait for the file operation to finish before restarting."
-            return
-        }
+        guard relaunch == nil, !quit.checking, window.attachedSheet == nil else { return }
         guard let executable = Bundle.main.executableURL, Bundle.main.bundleURL.pathExtension == "app" else {
             studio.notice = "Launch InstruPad.app to use Restart."
             return
         }
-        do {
+        relaunch = {
             try Process.run(executable, arguments: ["--relaunch-after", String(getpid())])
-            restarting = true
-            NSApp.terminate(nil)
-        } catch {
-            studio.notice = "Couldn’t restart InstruPad. \(error.localizedDescription)"
         }
+        // If termination returns, a later ordinary Quit must not restart.
+        defer { relaunch = nil }
+        NSApp.terminate(nil)
     }
 
     #endif
@@ -420,14 +443,61 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         studio.release()
     }
     func windowDidExitFullScreen(_ notification: Notification) { studio.fullscreen = false }
-    func windowDidResignKey(_ notification: Notification) { studio.release() }
+    func windowDidResignKey(_ notification: Notification) {
+        if !quit.checking && !quit.approved { studio.release() }
+    }
     func applicationWillResignActive(_ notification: Notification) {
+        guard !quit.checking, !quit.approved else { return }
         studio.release()
         studio.save()
     }
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard sender === window, !quit.approved else { return true }
+        // Keep the window intact until Quit succeeds, including ⌘W and the red button.
+        NSApp.terminate(sender)
+        return false
+    }
+
+    @MainActor private func saveFailed(_ issue: String) -> QuitRequest.Choice {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "InstruPad couldn’t save your session."
+        alert.informativeText = issue + "\n\nCancel to keep working and use File → Save Performance As… (⌘S). "
+            + "Leaving without saving may lose your latest changes."
+        alert.addButton(withTitle: "Retry")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        let discard = relaunch == nil ? "Quit Without Saving" : "Restart Without Saving"
+        alert.addButton(withTitle: discard).hasDestructiveAction = true
+        NSApp.activate(ignoringOtherApps: true)
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .retry
+        case .alertThirdButtonReturn: return .discard
+        default: return .cancel
+        }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let busy = studio.exporting || studio.transferring
+        do {
+            if try quit.approve(filesBusy: busy, save: studio.close, ask: saveFailed, relaunch: relaunch) {
+                return .terminateNow
+            }
+            if busy && window?.attachedSheet == nil {
+                studio.notice = "Wait for the file operation to finish, then try again."
+            }
+        } catch {
+            studio.notice = "Couldn’t restart InstruPad. \(error.localizedDescription)"
+        }
+        if !quit.checking, let window {
+            if sender.isHidden { sender.unhide(nil) }
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+        }
+        return .terminateCancel
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) {
-        studio.close()
         if let monitor { NSEvent.removeMonitor(monitor) }
     }
 }
