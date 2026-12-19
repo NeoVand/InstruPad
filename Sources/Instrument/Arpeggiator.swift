@@ -211,8 +211,12 @@ struct Arpeggiator {
         } else if timeChanged {
             if let loop = clock.anchor {
                 anchor = loop
-                upcoming = max(0, Int(floor((stamp - anchor) / interval)))
-                while time(upcoming) < stamp + 0.002 { upcoming += 1 }
+                // Small phase corrections from an external MIDI clock can
+                // arrive on the exact step. Keep that deadline alive.
+                if abs(time(upcoming) - oldNext) > 0.45 * interval {
+                    upcoming = max(0, Int(floor((stamp - anchor) / interval)))
+                    while time(upcoming) < stamp + 0.002 { upcoming += 1 }
+                }
             } else {
                 let remaining = max(0, (oldNext - stamp) / oldInterval)
                 anchor += stamp + remaining * interval - time(upcoming)

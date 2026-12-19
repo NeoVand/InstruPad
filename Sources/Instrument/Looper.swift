@@ -126,7 +126,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     private let ptr: OpaquePointer
     var bpm = 96 {
         didSet {
-            guard bpm != oldValue else { return }
+            guard bpm != oldValue && !clockEdit else { return }
             if playing { anchor = now - current * secondsPerBeat }
             onTransport(transport)
         }
@@ -142,6 +142,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     private var now: Double { ProcessInfo.processInfo.systemUptime }
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var anchor = 0.0
+    @ObservationIgnored private var clockEdit = false
     @ObservationIgnored private var current = 0.0
     @ObservationIgnored private var next = 0
     @ObservationIgnored private var cycle = 0
@@ -221,15 +222,65 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
 
     func play(at time: Double? = nil) {
         guard !playing else { return }
+        start(at: time ?? now, beat: 0)
+    }
+
+    /// Only Start, Continue and Song Position seek. Ordinary F8 clock
+    /// corrections move the time origin without replaying the current notes.
+    func follow(_ beat: ClockBeat) {
+        let seek = beat.seek || !playing
+        if seek && playing {
+            timer?.invalidate()
+            if recording { finish(at: position) }
+            silence()
+        }
+        let tempo = Int(beat.bpm.rounded())
+        let changed = tempo != bpm
+        if changed {
+            clockEdit = true
+            bpm = tempo
+            clockEdit = false
+        }
+        if seek {
+            start(at: beat.time, beat: beat.position)
+        } else {
+            let origin = beat.time - beat.position * secondsPerBeat
+            // Reject sub-millisecond jitter while retaining fractional tempo.
+            if changed || abs(origin - anchor) > 0.001 {
+                anchor = origin
+                onTransport(transport)
+            }
+        }
+    }
+
+    private func start(at time: Double, beat: Double) {
         if armed {
             recording = true
             armed = false
         }
-        current = 0
-        cycle = 0
+        current = beat
+        cycle = Int(beat) / beats
         next = 0
         lastTick = -1
-        anchor = time ?? now
+        anchor = time - beat * secondsPerBeat
+        let offset = beat.truncatingRemainder(dividingBy: Double(beats))
+        if offset > 0 {
+            // Chase only voices held across Continue. A long rest or a seek
+            // must not issue a burst of past attacks or pressure moves.
+            while next < timeline.count && timeline[next].event.beat <= offset {
+                let entry = timeline[next]
+                active[entry.event.hit.id] = entry.event.kind == .off ? nil : entry
+                next += 1
+            }
+            for (id, entry) in active {
+                var event = resolve(entry)
+                event.kind = .on
+                event.previous = nil
+                event.hit.strikes = nil
+                sounding[id] = event.hit
+                perform(event, on: ptr)
+            }
+        }
         playing = true
         onTransport(transport)
         let timer = Timer(timeInterval: 0.003, repeats: true) { [weak self] _ in self?.tick() }

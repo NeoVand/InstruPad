@@ -577,6 +577,16 @@ final class HandPipeline: @unchecked Sendable {
         drain()
     }
 
+    /// A remote transport stop releases latched generators without cutting
+    /// live, unsequenced notes or the separate MPE connection.
+    func clockStopped() {
+        q.sync {
+            stopArp()
+            stopDuet()
+        }
+        drain()
+    }
+
     private func refreshDuet(_ settings: FlowSettings, map: Keymap? = nil, setTempo: Bool = false) {
         let stamp = now
         let events = duet.configure(settings, map: map ?? engine.config.map, transport: transport, at: stamp, setTempo: setTempo)
