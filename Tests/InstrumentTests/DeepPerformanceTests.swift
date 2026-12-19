@@ -4,6 +4,30 @@ import XCTest
 @testable import Instrument
 
 final class DeepPerformanceTests: XCTestCase {
+    func testFirstClickLeavesRoomToPlayThroughThePressureRange() throws {
+        for enhanced in [false, true] {
+            var hand = HandEngine()
+            hand.config.settings.bodyLevel = 1
+            var pad = PadExpression(enhanced: enhanced)
+            let first = try XCTUnwrap(pad.update([PadFinger(id: 8, x: 0.48, y: 0.51, pressure: 0.57, timestamp: 1)]))
+            let id = try XCTUnwrap(hand.frame(first, at: 1).first).hit.id
+            var levels = [Float]()
+            for i in 0...4 {
+                let time = 1 + Double(i + 1) * 0.1
+                let frame = try XCTUnwrap(pad.pressure(stage: i == 4 ? 2 : 1, value: Double(i) / 4, time: time))
+                let event = try XCTUnwrap(hand.frame(frame, at: time).first)
+                XCTAssertEqual(event.hit.id, id)
+                XCTAssertEqual(event.kind, .move)
+                let click = try XCTUnwrap(event.hit.neural?.click)
+                XCTAssertEqual(click.air > 0, i == 4)
+                levels.append(click.body)
+            }
+            XCTAssertTrue((0.38...0.51).contains(levels[0]))
+            XCTAssertGreaterThan(levels.last!, 0.87)
+            for i in 1..<levels.count { XCTAssertGreaterThan(levels[i], levels[i-1]) }
+        }
+    }
+
     func testTwoClicksAndReleaseStayOnOneNoteThroughTheWholePipeline() throws {
         var hand = HandEngine()
         var pad = PadExpression(enhanced: true)

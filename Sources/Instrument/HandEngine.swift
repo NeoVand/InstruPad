@@ -148,9 +148,12 @@ struct HandEngine {
             restingLoad[f.id] = previous + k * (contact.load - previous)
             guard var tone = tones[f.id] else { continue }
             if f.id == owner {
-                // Give the first click a definite onset and let the neural
-                // body/air predictions and load colour the rest of the travel.
-                let body = Float(settings.bodyLevel) * (0.68 + 0.19 * Float(f.deepPress) + 0.13 * tone.values[6])
+                // The bow has a softer dynamic curve than the lead. Enter
+                // underneath the fingertip, then earn the full bow through
+                // the travel between clicks. The second click retains its
+                // original weight and the DSP still catches brief taps.
+                let travel = Float(f.deepPress)
+                let body = Float(settings.bodyLevel) * (0.38 + 0.49 * travel + 0.13 * tone.values[6])
                 let air = Float(settings.airLevel) * (0.64 + 0.22 * Float(f.load) + 0.14 * tone.values[3])
                 tone.click = ClickLayers(stage: stage, body: body, air: stage == 2 ? air : 0)
                 if bending && stage == 2 && previousStage < 2 && anchors[f.id] == nil {
