@@ -122,6 +122,15 @@ enum SynthBank {
             s.layerMode = mode
             return s
         }
+        // Three matched pressure studies. The first voice owns the
+        // attack. Leave space above the middle keys for the bow to enter.
+        func dawn(_ name: String, _ a: Layer, _ b: Layer, _ c: Layer,
+                  tail: Double = 0.63, space: Double = 0.54, echo: Double = 0.115) -> Scene {
+            Scene(name: name, layers: [a, b, c], tone: 0.52, attack: 0.065, release: tail,
+                  vibrato: 0.06, reverb: space, delay: echo, feedback: 0.24,
+                  compression: 0.29, drive: 0.02, blend: .rise)
+        }
+        let tine = v(.electric, 1, 0.52, -0.14)
         return [
             Collection(title: "Electric keys", symbol: "pianokeys", sounds: [
                 set("Beach Bum",v(.electric,0,0.79),v(.axis,0,0.32,-0.19),v(.wave,2,0.21,0.24,1,.melody),.rise,58,7,54,39,12),
@@ -129,11 +138,14 @@ enum SynthBank {
                 set("Cut Crystal",v(.electric,2,0.71),v(.wave,2,0.32,0.21),Layer(3,0.17,1,pan:-0.29),.stack,59,4,60,41,18),
                 set("Worn Felt",Layer(17,0.68),v(.electric,3,0.45,-0.13),v(.simple,0,0.33,0.18,0,.melody),.rise,46,6,47,22,4),
                 set("Rotor Keys",v(.organ,0,0.72),v(.electric,5,0.42,-0.09),v(.organ,1,0.22,0.30,1,.pad),.stack,55,6,28,21,11,0.5),
+                dawn("Daybreak", Layer(17, 0.70, pan: 0.04), tine, v(.axis, 3, 0.58, 0.19)),
                 set("Last Ferry",v(.electric,4,0.75),v(.band,0,0.27,0.25),v(.simple,2,0.26,-0.16,0,.chords),.stack,60,8,54,44,14)
             ]),
             Collection(title: "Bowed & breath", symbol: "wind", sounds: [
                 set("Draemy",v(.axis,0,0.77),v(.band,0,0.29,-0.22),v(.wave,0,0.33,0.18,0,.melody),.rise,54,32,59,49,21),
                 set("Catgut",v(.axis,2,0.68),Layer(13,0.68,pan:0.16,route:.melody),Layer(14,0.42,pan:-0.15,route:.chords),.morph,57,10,34,32,6),
+                dawn("Sunbreak", Layer(18, 0.76, route: .melody), v(.electric, 1, 0.53, -0.14),
+                     v(.axis, 3, 0.39, 0.19), tail: 0.57, space: 0.43),
                 set("Reed Garden",v(.simple,2,0.64),v(.organ,3,0.43,0.13),Layer(15,0.46,pan:-0.09,route:.melody),.rise,50,15,34,28,11),
                 set("Harmonium",v(.organ,3,0.62),v(.axis,1,0.57,-0.10,0,.melody),v(.band,4,0.25,0.15),.rise,50,22,46,29,13),
                 set("Saturn Rings",v(.axis,3,0.66),v(.wave,6,0.55,0.17),v(.prism,4,0.34,-0.18,0,.chords),.morph,52,17,58,46,15),
@@ -142,6 +154,8 @@ enum SynthBank {
             Collection(title: "Drifting pads", symbol: "cloud", sounds: [
                 set("Bandpasser",v(.band,0,0.82),v(.axis,3,0.29,-0.22),v(.wave,5,0.19,0.23),.stack,54,30,68,49,17),
                 set("Siren Choir",v(.wave,0,0.72),v(.organ,2,0.59,-0.18),v(.axis,0,0.33,0.18,0,.chords),.morph,57,27,68,52,19),
+                dawn("Morning Glass", v(.electric, 1, 0.67, 0.06), Layer(10, 0.25, 1, pan: -0.18, route: .melody),
+                     v(.axis, 3, 0.69, -0.12), echo: 0.20),
                 set("Ice Shelf",v(.band,1,0.68),v(.wave,8,0.48,0.18),v(.axis,4,0.25,-0.23),.stack,59,36,71,42,20),
                 set("Unlit Rooms",v(.wave,3,0.66),v(.dissolve,4,0.47,-0.18),v(.organ,5,0.39,0.27),.rise,49,23,52,35,16,1),
                 set("Tall Ships",v(.prism,4,0.66),v(.band,3,0.42,-0.18),v(.prism,3,0.32,0.17,0,.melody),.rise,53,29,59,41,16),

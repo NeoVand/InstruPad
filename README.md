@@ -18,7 +18,7 @@ InstruPad is a native macOS instrument for an Apple trackpad and the Mac typing 
 
 [![The InstruPad layer editor beside a played note on the water, showing the bowed Axis voice and its filter.](Docs/Images/low-sun.jpg)](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/LowSun.mp4)
 
-The build from **main** has 36 new layered instruments and 57 editable voices. The download above is the stable 2.8 release. *Low Sun* uses the native synth, scripted touches and a captured layer editor. Listen for the change from electric keys to a bowed melody at 0:10 and the filter opening at 0:21.
+The build from **main** has 39 new layered instruments and 57 editable voices. The download above is the stable 2.8 release. *Low Sun* uses the native synth, scripted touches and a captured layer editor. Listen for the change from electric keys to a bowed melody at 0:10 and the filter opening at 0:21.
 
 1. Pick **Beach Bum** under **Electric keys**. Play a note gently and lean in to hear the second and third layers.
 2. Press **⌥1**, **⌥2** or **⌥3** for a layer’s controls. Try **Filter** and **LFO**, or open **Full edit** to audition a variation against the sound you started with. Save the mix with **Save as…** in the top sound menu.

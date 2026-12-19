@@ -20,6 +20,10 @@ Open the **graduation cap** or press **?**. Eleven illustrated lessons cover fir
 
 **Stay in Perform.** Press **⌥1–3** to jump straight to a layer and use **← →** to choose a control and **↓ ↑** to change it. Press **Tab** to leave the live controls. **Tab** also opens them from scratch. **−** and **=** change groups, including Arpeggio. **… → Haptic guides** adds optional tactile landmarks for roots or settled pitches. Try gently rolling an elongated fingertip with Enhanced input enabled to hear Area Blend change. See [trackpad notes](TrackpadResearch.md) for hardware constraints.
 
+### Three ways to start a phrase
+
+Play a short tap, hold the next note and press slowly through the first click. **Electric keys → Daybreak** starts with an upright hammer and adds electric tines and bow. **Bowed & breath → Sunbreak** lets you pluck a string over softer chord keys. **Drifting pads → Morning Glass** puts a celeste one octave up on the melody. All three use Rise, so you can control when the upper layers enter. For a subtle change, rest just past the first click before pressing any harder.
+
 ## Play Silk
 
 Choose **Silk**, turn **Duet** off and press **Return**. Try a short tap on the middle D in D major pentatonic. Brush two lanes right and let the F♯ ring. Each crossing in Guided mode plucks a new string. Stay in the lane and lean in or rock gently to bring a bow into the sound. Lighten your touch to hear the string ring out.
