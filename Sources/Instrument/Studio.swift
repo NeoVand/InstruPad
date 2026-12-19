@@ -271,6 +271,9 @@ enum InputID: Hashable {
             discovery = saved
         }
         player.onFrame = { [weak self] in self?.mirror($0, $1) }
+        loop.onFirstReplay = { [weak self] duet, arp in
+            self?.player.firstReplay(duetRecorded: duet, arpRecorded: arp)
+        }
         loop.startTempo = { [weak self] in self?.latchedTempo.map { Int($0.rounded()) } }
         loop.onTransport = { [weak self] clock in
             guard let self else { return }

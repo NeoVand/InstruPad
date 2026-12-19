@@ -91,7 +91,7 @@ Try **Felt** with **Ripple** in D major pentatonic. Hold **1** and play **H J K*
 * **Follow** listens to a short phrase before moving the tempo. Play four even taps to establish a new pulse. The bars by the BPM show how steady the estimate is. If it picks half or double your beat, move the tempo dial closer. Turn Follow off for fixed tempo. During playback or recording, Duet locks to the loop.
 * Press **8** again to stop live accompaniment. Close the panel with **×** to keep Duet playing while editing Neural Expression. The small sliders beside Duet reopen its controls.
 
-**R** captures your playing and Duet together. The take keeps its accompaniment when you turn off Duet or switch lead sounds. **Esc** stops everything. **⌘E** exports the loop with both parts.
+**R** captures your playing and Duet together. When the take comes around, a recorded part takes over from a hands-free Duet latch or Arp Hold. This keeps the same phrase from playing twice. Held fingers and keys stay live. Both switches remain available for your next entrance. The take keeps its accompaniment when you turn off Duet or switch lead sounds. **Esc** stops everything. **⌘E** exports the loop with both parts.
 
 Duet holds each automatic harmony through the bar, checking every new note against the notes still ringing. It learns recurring intervals from up to 128 recent lead notes on this Mac. It listens only to live input. Its musical history stays in memory and resets on quit or a key map change. Settings persist with your session.
 

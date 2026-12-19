@@ -172,6 +172,8 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     var canUndo: Bool { !recording && !armed && count > 0 }
     var canRedo: Bool { !recording && !armed && !undone.isEmpty }
     @ObservationIgnored private var take: [BeatEvent] = []
+    // Survives an early punch-out until this take reaches its first replay.
+    @ObservationIgnored private var handoff = (duet: false, arp: false)
     @ObservationIgnored private var held: [Int: Hit] = [:]
     @ObservationIgnored private(set) var sounding: [Int: Hit] = [:]
     private struct Entry {
@@ -197,6 +199,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     @ObservationIgnored var onSave: () -> Void = {}
     @ObservationIgnored var onTransport: (FlowTransport) -> Void = { _ in }
     @ObservationIgnored var startTempo: () -> Int? = { nil }
+    @ObservationIgnored var onFirstReplay: (_ duet: Bool, _ arp: Bool) -> Void = { _, _ in }
     var transport: FlowTransport { FlowTransport(bpm: bpm, anchor: playing ? anchor : nil) }
     var position: Double { playing || paused ? current.truncatingRemainder(dividingBy: Double(beats)) : 0 }
     // The transport buttons can arrive between two timer callbacks. Read
@@ -215,7 +218,10 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         // paused bar. A blank or cancelled take keeps the redo stack.
         if paused { stop() }
         if recording {
-            finish(at: position)
+            // A punch-out can beat the timer to the wrap. Catch up before
+            // closing held notes or picking the current cycle's next event.
+            tick()
+            if recording { finish(at: position) }
         } else if armed {
             armed = false
         } else if followsClock || playing || count == 0 {
@@ -238,7 +244,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         }
         // A voice on the downbeat may reach the recorder just before its
         // 3 ms UI timer. Put that voice on the correct side of the wrap.
-        if playing, recording || armed,
+        if playing, recording || armed || handoff.duet || handoff.arp,
             stamp >= anchor + Double((cycle + 1) * beats) * secondsPerBeat
         {
             tick()
@@ -252,6 +258,10 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         var captured = event
         captured.beat = beat
         if starts { captured.kind = .on }
+        if captured.kind == .on {
+            if captured.hit.flowPart != nil { handoff.duet = true }
+            if captured.hit.arpeggiated == true { handoff.arp = true }
+        }
         take.append(captured)
     }
 
@@ -305,6 +315,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     }
 
     private func start(at time: Double, beat: Double) {
+        handoff = (false, false)
         paused = false
         if armed {
             recording = true
@@ -356,6 +367,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         timer?.invalidate()
         timer = nil
         if recording { finish(at: captureEnd) }
+        handoff = (false, false)
         let wasPlaying = playing
         // Preserve the absolute beat, including elapsed loop cycles. A
         // resumed MIDI sender must send Song Position + Continue at a wrap.
@@ -556,6 +568,14 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             }
             cycle = round
             next = 0
+            // Consume before notifying: releasing live gates may synchronously
+            // send note-offs back to the recorder on this same downbeat.
+            let parts = handoff
+            handoff = (false, false)
+            if parts.duet || parts.arp {
+                onFirstReplay(parts.duet, parts.arp)
+                guard playing else { return }
+            }
         }
         if clickEnd > 0 && current >= clickEnd {
             rsOff(ptr, -1)

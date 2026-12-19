@@ -613,6 +613,19 @@ final class HandPipeline: @unchecked Sendable {
         arpClock?.schedule(deadline: .now() + max(0, deadline - now), leeway: .microseconds(200))
     }
 
+    /// A take now owns these attacks. Stop only the automatic continuation
+    /// the performer left behind. Leave fresh gestures and switches intact.
+    /// Publish releases now and let the next main drain deliver the mirror:
+    /// the wrap may itself have been reached during loop.record.
+    func firstReplay(duetRecorded: Bool, arpRecorded: Bool) {
+        q.sync {
+            if arpRecorded && arp.settings.hold && arp.handsOff { stopArp() }
+            if duetRecorded && duet.settings.latch && keys.isEmpty && engine.active.isEmpty {
+                stopDuet()
+            }
+        }
+    }
+
     func cancelDuet() {
         q.sync {
             stopDuet()
