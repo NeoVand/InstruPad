@@ -51,6 +51,12 @@ Vertical motion still controls tone across the full pad. Hold **B** to sweep thr
 
 ## Play with Duet
 
+[**Watch Second Tide with sound · 20 seconds**](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/SecondTide.mp4) and [download the performance](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Examples/SecondTide.zip). In the 3.5 preview, unzip it, press **⌘O**, choose **SecondTide.instrupad** and press **P**. The three takes are chords, Sunbreak on the trackpad and Orbit playing the answers. Listen for how the last two answers turn upward.
+
+To swap places with Orbit, switch off live Duet with **8**, then press **⌘Z** once to remove the recorded answers. Press **P** to play again. Try a descending phrase on **L K J H** in the gaps. **⇧⌘Z** restores Orbit before you record another take. **File → Swap with Previous Performance** brings your previous setup back.
+
+The [score and film generator](../Tests/InstrumentTests/DuetFilmTests.swift) uses simulated fingers and chord keys. It saves the three takes, then reopens the file to render the sound and animation. With Homebrew ffmpeg installed, run `PAD_DUET_FILM=1 swift test -c release --filter DuetFilmTests`. Use `PAD_DUET_FILM=audio` for just the editable performance and stereo WAV in `.build/DuetLesson.*`.
+
 **Latch** keeps the accompaniment going through gaps. Tap **the grave key** (above Tab on a US keyboard), play a note and lift. A running groove keeps its pulse. A new groove starts at the tempo dial. If a loop is playing, it sets the beat. Tap **1–7** to leave a chord sounding in the accompaniment until you choose another. Passing notes stay free to play over it. Follow and After lift resume when you turn Latch off. **8** turns off the partner. **Esc** silences everything.
 
 Choose **Stillwater** for a soft upright piano. Press **8** or click **Duet** above the loop controls. Try D major pentatonic in Guided mode. Tap **H J K** on three evenly spaced beats. Hold **K** for two beats, then lift and leave a gap. Repeat the phrase, ending on **L**. On the trackpad, press **Return** and start near the middle. Move right to go higher or left to go lower.

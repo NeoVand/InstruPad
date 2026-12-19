@@ -16,6 +16,8 @@ InstruPad is a native macOS instrument for an Apple trackpad and the Mac typing 
 
 **Save the performance, including the touch.** Press **⌘S** to keep a playable .instrupad file with your takes, synth settings, recorded expression and mix. Open it with **⌘O**. Try a new sound while paused, restore a take with **⇧⌘Z**, or share the mix as a stereo WAV with **⌘E**. [Recording guide](Docs/Guide.md#save-and-reopen-a-performance)
 
+**Trade phrases with Duet.** Choose **Orbit → Answer → Mirror** and leave a gap after four rising notes. Orbit answers with a falling line shaped by your rhythm and touch. [Watch Second Tide · 20 seconds](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/SecondTide.mp4) · [Download the three editable takes](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Examples/SecondTide.zip) · [Play the answering part yourself](Docs/Guide.md#play-with-duet)
+
 [**Watch Low Sun with sound · 44 seconds**](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/LowSun.mp4) · [Listen in stereo](Docs/Audio/LowSun.m4a) · [Follow the score](Tests/InstrumentTests/SynthReelTests.swift)
 
 [![The InstruPad layer editor beside a played note on the water, showing the bowed Axis voice and its filter.](Docs/Images/low-sun.jpg)](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/LowSun.mp4)
