@@ -16,6 +16,8 @@ InstruPad is a native macOS instrument for an Apple trackpad and the Mac typing 
 
 **Save the performance, including the touch.** Press **⌘S** to keep a playable .instrupad file with your takes, synth settings, recorded expression and mix. Open it with **⌘O**. Try a new sound while paused, restore a take with **⇧⌘Z**, or share the mix as a stereo WAV with **⌘E**. If you clear a loop by mistake, look under **Loop → Open Safety Copy…**. [Recording guide](Docs/Guide.md#save-and-reopen-a-performance)
 
+**Play over your own backing.** Press **⌘T** to mix individual takes. Mute the melody and play your own, solo a pair of parts or pin one to a different synth while the loop runs. In Perform the same shortcut puts the mixer on the arrow keys. [Hear four mixes of Harbor Lights](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Audio/HarborLights.m4a) · [Try it with three editable takes](Docs/Guide.md#play-harbor-lights)
+
 **Trade phrases with Duet.** Press **?**, choose **Duet** and drag the four mint keys to draw your melody. Click **Listen** to hear the reply. In the instrument, choose **Orbit → Answer → Mirror** and leave a gap after four rising notes. Orbit answers with a falling line shaped by your rhythm and touch.
 
 [Compare Mirror and Echo · 6 seconds](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Audio/duet-lesson.m4a) · [Watch Second Tide · 20 seconds](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/SecondTide.mp4) · [Download the three editable takes](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Examples/SecondTide.zip) · [Play the answering part yourself](Docs/Guide.md#play-with-duet)

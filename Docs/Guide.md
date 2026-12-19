@@ -51,6 +51,30 @@ Play a short tap, hold the next note and press slowly through the first click. *
 
 InstruPad autosaves your working session separately. Changes never update a **.instrupad** file unless you save over it. Each file can hold up to 256 MB. Use **Restore recorded instruments** in the bars menu to undo sound changes across all loaded takes.
 
+### Mix the takes
+
+Click the take count beside **Loop**, choose **Loop → Mix recorded takes** or press **⌘T**. Each line holds one pass through the loop. The little notes show when that pass plays. Its fader controls the whole take, including recorded Duet parts. The A, B and C sliders in the main mixer control the layers of a sound.
+
+<img src="Images/take-mixer.png" alt="Three takes with two soloed parts, Moon Pool pinned to the melody and the recorded drums muted" width="490">
+
+- **Solo** one or more takes to listen together. **Mute** leaves room for a new part. **Clear solos** brings back the other unmuted takes.
+- Choose a sound on a row to give that take its own layers. The pin keeps them in place while you change the main synth during playback. Unpin to follow future changes. A recorded Duet partner keeps its own instruments. The main envelope and effects still shape the whole mix.
+- Choose **Restore recorded layers** in a row to return to its original voices. **Reset mix** returns levels to 100% and clears pins, solos and mutes while keeping the assigned sounds. **⌘S** saves all takes including muted ones. **⌘E** exports what the mix lets through.
+- **In Perform**, press **⌘T** without lifting your playing hand. On **Select**, use **↑ ↓** to pick a take. Move with **← →** to Level, Mute, Solo, Pin or Use live layers. **↑** turns an option on and **↓** turns it off. On **Use live layers**, **↑** assigns and pins your current layers and **↓** restores the recorded voices. **Tab** leaves Live controls.
+
+### Play Harbor Lights
+
+[Listen to four mixes in 20 seconds](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Audio/HarborLights.m4a) · [Download the editable performance](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Examples/HarborLights.zip)
+
+Unzip the file. Open **HarborLights.instrupad** with **⌘O** and press **P**. The loop runs for four bars at 96 BPM. Press **⌘T** to follow the three takes. The audio comparison changes every two bars.
+
+| Time | Try this with the loop playing |
+| --- | --- |
+| 0:00 | Listen to the broken chords, low roots and Wind Harp melody together. |
+| 0:05 | Solo take 3. Listen to the vibrato as the high notes swell. |
+| 0:10 | Mute take 3. Close the mixer and try your own phrase on the upper half of the pad. |
+| 0:15 | Unmute take 3. Choose **Shared pulse → Paper Lantern** on its row to change the lead while the bass and chords continue. |
+
 ### Get a take back
 
 - **Just pressed Undo?** Press **⇧⌘Z** before recording another take.
@@ -372,6 +396,7 @@ Gesture time covers the performance queue, neural prediction and synth submissio
 | P | Play, pause or resume. Click Stop to rewind. P stops when recording, armed during playback or following MIDI clock. With an empty local loop, P loads the Undertow study when selected or the La Jolla demo for other sounds. |
 | M | Toggle the metronome during playback and recording. |
 | ⌘Z / ⇧⌘Z | Undo or redo a take with its mix. Recording another take, clearing the loop or loading a different performance discards redo history. |
+| ⌘T | Mix takes. In Perform, adjust a take without giving up the pad. |
 | ⌘S / ⌘O | Save or reopen an editable performance. |
 | ⌘E | Export the loop as a 48 kHz, 24-bit stereo WAV. |
 | ⌘R / ⌘Q | Restart or quit InstruPad. |
