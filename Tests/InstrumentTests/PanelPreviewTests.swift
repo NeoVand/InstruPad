@@ -5,11 +5,20 @@ import XCTest
 
 final class PanelPreviewTests: XCTestCase {
     /// PAD_PANEL_PREVIEW=1 swift test --filter PanelPreviewTests
-    /// No live input, audio engine, session loading or preference writes.
-    @MainActor func testPanelPreviews() throws {
+    /// No live input or audio engine. Use only an isolated test session.
+    @MainActor func testPanelPreviews() async throws {
         guard ProcessInfo.processInfo.environment["PAD_PANEL_PREVIEW"] == "1" else { return }
         _ = NSApplication.shared
-        let s = Studio()
+        let id = "PanelPreviewTests." + UUID().uuidString
+        let prefs = try XCTUnwrap(UserDefaults(suiteName: id))
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(id)
+        let file = home.appendingPathComponent("current.loop")
+        defer {
+            prefs.removePersistentDomain(forName: id)
+            try? FileManager.default.removeItem(at: home)
+        }
+        let s = Studio(preferences: prefs, loopFile: home.appendingPathComponent("preview.loop"))
+        defer { XCTAssertNil(s.close()) }
         s.loop.onSave = {}
         let librarySize = CGSize(width: 548, height: 406)
         let first = try XCTUnwrap(SynthBank.scenes.first)
@@ -29,11 +38,7 @@ final class PanelPreviewTests: XCTestCase {
         s.favorites.removeLast()
         s.select(first)
 
-        s.loop.load([Bounce.demo])
-        try s.restorePerformance(PerformanceFile(s))
-        try capture("performances", PerformanceChoices(s: s).padding(10).background(Color.coast),
-                    studio: s, size: CGSize(width: 302, height: 318))
-        s.loop.load([])
+        try await capturePerformances(preferences: prefs, file: file)
 
         // A bank with nine recipes, a shorter bank, an edited resonant
         // filter with macro modulation and an unmodified legacy voice.
@@ -106,9 +111,36 @@ final class PanelPreviewTests: XCTestCase {
         }
     }
 
-    @MainActor private func capture<Panel: View>(
+    @MainActor private func capturePerformances(preferences: UserDefaults, file: URL) async throws {
+        @MainActor func show(_ name: String, _ studio: Studio) throws {
+            let choices = PerformanceChoices(s: studio).frame(width: 282).padding(10).background(Color.coast)
+            let size = try capture(name, choices, studio: studio)
+            XCTAssertLessThanOrEqual(size.height - 20, 398, "All Loop actions should fit the picker without scrolling")
+        }
+
+        // Exercise the actual two saves and reopen, without touching the player's files.
+        let seed = Studio(preferences: preferences, loopFile: file)
+        XCTAssertFalse(seed.hasSafetyCopy)
+        try show("performances-empty", seed)
+        let original = Bounce.demo
+        seed.loop.load([original])
+        seed.select(.undertow)
+        seed.loop.load([Bounce.undertow()])
+        XCTAssertNil(seed.close())
+        let reopened = Studio(preferences: preferences, loopFile: file)
+        defer { XCTAssertNil(reopened.close()) }
+        reopened.load()
+        XCTAssertTrue(reopened.hasSafetyCopy)
+        let copy = try await reopened.readSafetyCopy()
+        XCTAssertEqual(copy.takes.first?.count, original.count)
+        try reopened.restorePerformance(copy)
+        XCTAssertEqual(reopened.previousPerformance?.scene.name, Scene.undertow.name)
+        try show("performances", reopened)
+    }
+
+    @discardableResult @MainActor private func capture<Panel: View>(
         _ name: String, _ panel: Panel, studio: Studio, size: CGSize? = nil
-    ) throws {
+    ) throws -> CGSize {
         let view = NSHostingView(rootView: panel.environment(studio.lights).environment(ParameterFeedback()))
         let naturalSize = view.fittingSize
         let rect = CGRect(origin: .zero, size: size ?? naturalSize).integral
@@ -126,5 +158,6 @@ final class PanelPreviewTests: XCTestCase {
         view.cacheDisplay(in: rect, to: bitmap)
         let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
         try png.write(to: URL(fileURLWithPath: ".build/panel-\(name).png"), options: .atomic)
+        return naturalSize
     }
 }

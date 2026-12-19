@@ -79,6 +79,7 @@ import XCTest
         XCTAssertEqual(s.scene, latest.scene)
         XCTAssertEqual(s.loop.instruments, latest.instruments)
         XCTAssertEqual(s.loop.score.first?.hit.id, -95)
+        XCTAssertEqual(s.safetyCopyInfo, "Silk · 110 BPM · 1 take")
         let copy = try await s.readSafetyCopy()
         XCTAssertEqual(copy.bpm, 110)
         XCTAssertEqual(copy.scene, .silk)

@@ -27,7 +27,7 @@ final class SessionStore: @unchecked Sendable {
         var music: PerformanceFile?
         var legacy: LegacyLoop?
         var message: String?
-        var hasCopy = false
+        var copyInfo: String?
     }
 
     private struct Stamp: Equatable {
@@ -46,9 +46,14 @@ final class SessionStore: @unchecked Sendable {
     private var blocked: String?
     private var savedRevision: Int?
     private var savedSettings: Studio.Settings?
-    private var hasTakes = false
     private var migration: PerformanceFile?
-    private(set) var hasCopy = false
+    private(set) var copyInfo: String?
+    private var savedInfo: String?
+    private static func describe(_ music: PerformanceFile) -> String {
+        let count = music.takes.count
+        let label = count == 1 ? "1 take" : "\(count) takes"
+        return "\(music.scene.name) · \(music.bpm) BPM · \(label)"
+    }
     private(set) var issue: String?
 
     init(file: URL) {
@@ -98,8 +103,7 @@ final class SessionStore: @unchecked Sendable {
         do {
             expectedCopy = try stamp(safety)
             if expectedCopy != nil {
-                _ = try readCopy()
-                hasCopy = true
+                copyInfo = Self.describe(try readCopy())
             }
         } catch PerformanceFile.Failure.version {
             protectedCopy = true
@@ -107,7 +111,7 @@ final class SessionStore: @unchecked Sendable {
             if expectedCopy != nil { preserveBadCopy = true }
             else { protectedCopy = true }
         }
-        result.hasCopy = hasCopy
+        result.copyInfo = copyInfo
         do {
             expected = try stamp(file)
             if expected != nil {
@@ -119,10 +123,11 @@ final class SessionStore: @unchecked Sendable {
                 }
                 return result
             }
-            if !hasCopy {
+            if copyInfo == nil {
                 if protectedCopy {
-                    blocked = "The safety copy is unavailable or needs a different version of InstruPad."
-                    result.message = blocked! + " Use ⌘S to save new work."
+                    let warning = "The safety copy is unavailable or needs a different version of InstruPad."
+                    blocked = warning
+                    result.message = warning + " Use ⌘S to save new work."
                 } else if preserveBadCopy {
                     result.message = "The safety copy couldn’t be opened. The original file will be kept."
                 }
@@ -139,12 +144,12 @@ final class SessionStore: @unchecked Sendable {
                 blocked = error.localizedDescription
             }
         }
-        if hasCopy, let recovered = try? readCopy() {
+        if copyInfo != nil, let recovered = try? readCopy() {
             result.music = recovered
             result.message = "InstruPad opened the safety copy because the latest session couldn’t be read."
         } else {
-            hasCopy = false
-            result.hasCopy = false
+            copyInfo = nil
+            result.copyInfo = nil
             result.message = "The saved session couldn’t be opened. The original file will be kept."
         }
         if let blocked { result.message = blocked + " " + (result.message ?? "") + " Use ⌘S to save new work." }
@@ -157,7 +162,7 @@ final class SessionStore: @unchecked Sendable {
         dispatchPrecondition(condition: .onQueue(queue))
         guard expected != nil, opening.message == nil else { return }
         savedRevision = revision
-        hasTakes = !music.takes.isEmpty
+        savedInfo = music.takes.isEmpty ? nil : Self.describe(music)
         if opening.legacy != nil { migration = music }
         else { savedSettings = settings }
     }
@@ -178,7 +183,6 @@ final class SessionStore: @unchecked Sendable {
         }
         try data.write(to: safety, options: .atomic)
         expectedCopy = try stamp(safety)
-        hasCopy = true
     }
 
     // Commit the whole song before publishing preferences to older apps.
@@ -204,12 +208,14 @@ final class SessionStore: @unchecked Sendable {
             }
             // Deleting the last take, overdubbing and replacing a project
             // protect the previous music. Slider moves never evict that copy.
-            if hasTakes && (savedRevision != revision || migration != nil) {
+            if let savedInfo, savedRevision != revision || migration != nil {
                 let previous = try migration?.sessionData() ?? bytes(file)
                 try replaceCopy(with: previous)
-            } else if !hasCopy && !music.takes.isEmpty {
+                copyInfo = savedInfo
+            } else if copyInfo == nil && !music.takes.isEmpty {
                 // Protect the very first take even before a second exists.
                 try replaceCopy(with: data)
+                copyInfo = Self.describe(music)
             }
             guard try stamp(file) == expected else { throw Failure.changed }
             guard rename(staged.path, file.path) == 0 else {
@@ -217,7 +223,7 @@ final class SessionStore: @unchecked Sendable {
             }
             expected = try stamp(file)
             migration = nil
-            hasTakes = !music.takes.isEmpty
+            savedInfo = music.takes.isEmpty ? nil : Self.describe(music)
             savedRevision = revision
             savedSettings = settings
             preferences.set(prefs, forKey: "session")

@@ -32,32 +32,52 @@ extension Studio {
     }
 
     @MainActor func openPerformance() {
+        openPerformance(from: .file)
+    }
+
+    @MainActor func openSafetyCopy() {
+        guard hasSafetyCopy else { return }
+        openPerformance(from: .safetyCopy)
+    }
+
+    private enum PerformanceSource { case file, safetyCopy }
+
+    @MainActor private func openPerformance(from source: PerformanceSource) {
         guard let window, canTransfer, window.attachedSheet == nil else { return }
         capturing = false
         transferring = true
         Task {
             defer { transferring = false }
-            let panel = NSOpenPanel()
-            panel.title = "Open Performance"
-            panel.allowedContentTypes = [.performance]
-            panel.allowsMultipleSelection = false
-            panel.canChooseDirectories = false
-            guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return }
             do {
-                let snapshot = try await Task.detached(priority: .userInitiated) {
-                    try PerformanceFile.read(from: url)
-                }.value
+                let snapshot: PerformanceFile
+                switch source {
+                case .file:
+                    let panel = NSOpenPanel()
+                    panel.title = "Open Performance"
+                    panel.allowedContentTypes = [.performance]
+                    panel.allowsMultipleSelection = false
+                    panel.canChooseDirectories = false
+                    guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return }
+                    snapshot = try await Task.detached(priority: .userInitiated) {
+                        try PerformanceFile.read(from: url)
+                    }.value
+                case .safetyCopy:
+                    snapshot = try await readSafetyCopy()
+                }
                 guard mayAudition else { throw PerformanceFile.Failure.busy }
                 guard window.attachedSheet == nil, window.isVisible else { return }
                 let alert = NSAlert()
                 let takes = snapshot.takes.count
                 let takeText = takes == 0 ? "Setup only" : "\(takes) take" + (takes == 1 ? "" : "s")
                 let key = pitchNames[snapshot.map.root] + " " + snapshot.map.scale.rawValue
-                alert.messageText = "Open “\(snapshot.scene.name)”?"
+                let safety = source == .safetyCopy
+                alert.messageText = safety ? "Open the safety copy of “\(snapshot.scene.name)”?"
+                                           : "Open “\(snapshot.scene.name)”?"
+                let action = safety ? "Opening the previous saved version" : "Opening this performance"
                 alert.informativeText = "\(key)  ·  \(snapshot.bpm) BPM  ·  \(takeText)\n\n"
-                    + "This replaces the current setup and takes and stops playback. "
-                    + "Use File → Swap with Previous Performance to switch back before opening another file or quitting."
-                alert.addButton(withTitle: "Open Performance")
+                    + "\(action) stops playback and replaces your setup and takes.\n\n"
+                    + "To switch back, choose File → Swap with Previous Performance before opening another performance or quitting."
+                alert.addButton(withTitle: safety ? "Open Safety Copy" : "Open Performance")
                 alert.addButton(withTitle: "Cancel")
                 guard await alert.beginSheetModal(for: window) == .alertFirstButtonReturn else { return }
                 try restorePerformance(snapshot)

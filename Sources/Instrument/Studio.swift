@@ -152,7 +152,8 @@ enum InputID: Hashable {
     private var auditionHand = HandEngine()
     private let preferences: UserDefaults
     private let sessions: SessionStore
-    private(set) var hasSafetyCopy = false
+    private(set) var safetyCopyInfo: String?
+    var hasSafetyCopy: Bool { safetyCopyInfo != nil }
     @ObservationIgnored private var mixSave: DispatchWorkItem?
     @ObservationIgnored private var saveTicket = 0
     private static let trainingKey = "discovery.v1"
@@ -335,7 +336,7 @@ enum InputID: Hashable {
             audio.restoreBuffer(saved.frames)
         }
         let opening = disk.sync { sessions.open() }
-        hasSafetyCopy = opening.hasCopy
+        safetyCopyInfo = opening.copyInfo
         if let message = opening.message { notice = message }
         if let music = opening.music {
             install(music, persist: false)
@@ -479,10 +480,10 @@ enum InputID: Hashable {
         let music = PerformanceFile(committed: self)
         disk.async { [weak self, sessions, preferences] in
             sessions.save(music, revision: revision, settings: settings, preferences: preferences)
-            let problem = sessions.issue, available = sessions.hasCopy
+            let problem = sessions.issue, available = sessions.copyInfo
             DispatchQueue.main.async {
                 guard let self, self.saveTicket == ticket else { return }
-                self.hasSafetyCopy = available
+                self.safetyCopyInfo = available
                 if let problem { self.notice = "InstruPad couldn’t save your session. " + problem }
             }
         }
@@ -520,8 +521,8 @@ enum InputID: Hashable {
         // The quit delegate presents any error synchronously. Invalidate
         // queued notices before AppKit enters a nested alert run loop.
         saveTicket &+= 1
-        let status = disk.sync { (sessions.issue, sessions.hasCopy) }
-        hasSafetyCopy = status.1
+        let status = disk.sync { (sessions.issue, sessions.copyInfo) }
+        safetyCopyInfo = status.1
         return status.0
     }
     // Save a new snapshot without applying it to any previously recorded takes.

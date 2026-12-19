@@ -200,8 +200,12 @@ struct PerformanceChoices: View {
             if let previous = s.previousPerformance {
                 ChoiceRow("Swap with previous", previous.scene.name, symbol: "arrow.left.arrow.right") {
                     s.swapPerformance()
-                }.disabled(!s.canTransfer)
+                }.lineLimit(1).minimumScaleFactor(0.9).help(previous.scene.name).disabled(!s.canTransfer)
             }
+            let copy = s.safetyCopyInfo ?? "No earlier takes saved"
+            ChoiceRow("Open Safety Copy…", copy, symbol: "clock.arrow.circlepath") {
+                s.openSafetyCopy()
+            }.lineLimit(1).minimumScaleFactor(0.9).help(copy).disabled(!s.canTransfer || !s.hasSafetyCopy)
             ChoiceRow("Export WAV…", "24-bit stereo audio", symbol: "square.and.arrow.up", shortcut: "⌘E") {
                 s.export()
             }.disabled(!s.canTransfer || s.loop.count == 0)
