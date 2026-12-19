@@ -3,6 +3,14 @@ import SwiftUI
 struct Footer: View {
     @Bindable var s: Studio
     private var loop: Looper { s.loop }
+    private var willStop: Bool { loop.playing && (loop.recording || loop.armed || loop.followsClock) }
+    private var playHint: String {
+        if willStop { return "Stop playback and finish the current take    P" }
+        if loop.paused { return "Resume from the playhead    P" }
+        if loop.playing { return "Pause playback    P" }
+        if loop.followsClock { return "Waiting for MIDI Start or Continue" }
+        return "Play or start an armed take. An empty loop plays a demo.    P"
+    }
     @State private var confirmClear = false
     var body: some View {
         VStack(spacing: 0) {
@@ -24,7 +32,7 @@ struct Footer: View {
                         KeyMark("⌘Z", size: 11)
                     }
                 }
-                .disabled(loop.count == 0).help("Undo last take")
+                .disabled(!loop.canUndo).help("Undo last take    ⌘Z     Redo    ⇧⌘Z")
                 Button {
                     s.export()
                 } label: {
@@ -35,8 +43,8 @@ struct Footer: View {
                 }
                 .disabled(loop.count == 0 || s.exporting).help("Export loop as WAV")
             }.frame(height: 28)
-            if loop.count > 0 || loop.armed || loop.playing {
-                LoopMap(loop: loop, keymap: s.keymap, takeCount: loop.count).equatable()
+            if loop.count > 0 || loop.armed || loop.playing || loop.paused {
+                LoopMap(loop: loop, keymap: s.keymap, revision: loop.revision).equatable()
             }
             Spacer(minLength: 6)
             HStack(spacing: 0) {
@@ -57,16 +65,16 @@ struct Footer: View {
                 } label: {
                     Image(systemName: "square.fill").frame(width: 39, height: 39)
                 }
-                .buttonStyle(HardwareKey()).help("Stop loop")
+                .buttonStyle(HardwareKey()).help("Stop and return to the first beat")
                 Spacer(minLength: 7)
                 Button {
                     s.playStop()
                 } label: {
                     HStack(spacing: 9) {
-                        Image(systemName: loop.playing ? "pause.fill" : "play.fill")
+                        Image(systemName: willStop ? "stop.fill" : loop.playing ? "pause.fill" : "play.fill")
                         KeyMark("P")
                     }.frame(width: 80, height: 39)
-                }.buttonStyle(HardwareKey(lit: loop.playing)).help("Play or stop. An empty loop plays a demo.    P")
+                }.buttonStyle(HardwareKey(lit: loop.playing)).help(playHint).accessibilityLabel(playHint)
                 Spacer(minLength: 7)
                 Button {
                     loop.metronome.toggle()
@@ -111,7 +119,8 @@ struct Footer: View {
                             loop.restoreInstruments()
                         }
                     }
-                    ChoiceRow("Undo last take    ⌘Z", symbol: "arrow.uturn.backward") { loop.undo() }.disabled(loop.count == 0)
+                    ChoiceRow("Undo last take    ⌘Z", symbol: "arrow.uturn.backward") { loop.undo() }.disabled(!loop.canUndo)
+                    ChoiceRow("Redo take    ⇧⌘Z", symbol: "arrow.uturn.forward") { loop.redo() }.disabled(!loop.canRedo)
                     ChoiceRow("Export WAV…", symbol: "square.and.arrow.up") { s.export() }.disabled(loop.count == 0 || s.exporting)
                     ChoiceRow(s.scene.name == Scene.undertow.name ? "Load Undertow demo" : "Load La Jolla demo", symbol: "play.circle") {
                         s.demo()
@@ -138,6 +147,8 @@ struct Footer: View {
                         Text(
                             "\(loop.recording ? "REC" : "Bar")  \(Int(loop.position)/4+1) . \(Int(loop.position)%4+1)  /  \(loop.bars)"
                         )
+                    } else if loop.paused {
+                        Text("Paused  \(Int(loop.position)/4 + 1) . \(Int(loop.position)%4 + 1)")
                     } else if s.pitchHeld {
                         Label("Pitch held", systemImage: "lock.fill")
                     } else if s.capturing {
@@ -171,10 +182,10 @@ struct Footer: View {
 private struct LoopMap: View, Equatable {
     let loop: Looper
     let keymap: Keymap
-    let takeCount: Int
+    let revision: Int
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.loop === rhs.loop && lhs.keymap == rhs.keymap && lhs.takeCount == rhs.takeCount
+        lhs.loop === rhs.loop && lhs.keymap == rhs.keymap && lhs.revision == rhs.revision
     }
 
     private struct Span {
@@ -221,8 +232,8 @@ private struct LoopMap: View, Equatable {
             }
         }
         .overlay {
-            if loop.playing {
-                TimelineView(.animation(minimumInterval: 1 / 30)) { _ in
+            if loop.playing || loop.paused {
+                TimelineView(.animation(minimumInterval: 1 / 30, paused: loop.paused)) { _ in
                     let progress = loop.position / Double(beats)
                     GeometryReader { g in
                         let color: Color = loop.recording ? .red : .sunlight

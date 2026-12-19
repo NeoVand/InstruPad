@@ -399,6 +399,21 @@ enum InputID: Hashable {
         UserDefaults.standard.set(try? JSONEncoder().encode(settings), forKey: "session")
     }
     private let disk = DispatchQueue(label: "music.instrupad.save", qos: .utility)
+    // Share the serial disk queue with autosave so a normal quit waits for
+    // a confirmed Save As operation to finish replacing its destination.
+    func writePerformance(_ snapshot: PerformanceFile, to url: URL) async throws {
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+            disk.async {
+                do {
+                    try snapshot.write(to: url)
+                    done.resume()
+                } catch {
+                    done.resume(throwing: error)
+                }
+            }
+        }
+    }
+
     func saveLoop() {
         let recording = Recording(bars: loop.bars, takes: loop.snapshot())
         let file = loopFile
@@ -843,11 +858,15 @@ enum InputID: Hashable {
     }
     func playStop() {
         if loop.playing {
-            loop.stop()
+            loop.pause()
         } else if loop.followsClock {
             notice = "Waiting for MIDI Start or Continue. Turn off Follow in MIDI clock to play locally."
-        } else if loop.count == 0 && !loop.armed && midiClock.route == .off {
-            demo()
+        } else if loop.count == 0 && !loop.armed && !loop.paused && midiClock.route == .off {
+            if loop.canRedo {
+                notice = "Press ⇧⌘Z to restore the last take. Loading a demo from the loop menu clears redo."
+            } else {
+                demo()
+            }
         } else {
             loop.play()
         }

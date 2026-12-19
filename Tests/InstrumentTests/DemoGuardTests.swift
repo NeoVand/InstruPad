@@ -3,6 +3,32 @@ import XCTest
 @testable import Instrument
 
 final class DemoGuardTests: XCTestCase {
+    @MainActor func testPlayKeyPreservesRedoAndPauseKeepsInstrumentEdits() {
+        let s = Studio()
+        s.loop.onSave = {}
+        defer { s.loop.stop(); s.release() }
+        s.demo()
+        s.playStop()
+        XCTAssertTrue(s.loop.paused)
+        s.select(.undertow)
+        let edits = s.loop.instruments
+        XCTAssertFalse(edits[0].isOriginal)
+        s.playStop()
+        XCTAssertTrue(s.loop.playing)
+        s.loop.undo()
+        XCTAssertTrue(s.loop.canRedo)
+        s.playStop()
+        XCTAssertEqual(s.loop.count, 0)
+        XCTAssertFalse(s.loop.playing)
+        XCTAssertTrue(s.loop.canRedo)
+        XCTAssertNotNil(s.notice)
+        s.loop.redo()
+        XCTAssertEqual(s.loop.instruments, edits)
+        s.loop.stop()
+        XCTAssertFalse(s.loop.paused)
+        XCTAssertEqual(s.loop.position, 0)
+    }
+
     @MainActor func testDemosCannotReplaceAnArmedOrInProgressFirstTake() throws {
         let s = Studio()
         var saves = 0

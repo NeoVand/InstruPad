@@ -124,7 +124,7 @@ import SwiftUI
     }
 }
 
-final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     let studio = Studio()
     private var window: NSWindow!
     private var monitor: Any?
@@ -222,7 +222,12 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         app.addItem(withTitle: "Quit InstruPad", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let file = submenu("File")
         file.addItem(withTitle: "Export loop as WAV…", action: #selector(export), keyEquivalent: "e").target = self
+        file.addItem(.separator())
         file.addItem(withTitle: "Undo last take", action: #selector(undo), keyEquivalent: "z").target = self
+        let redo = file.addItem(withTitle: "Redo take", action: #selector(redo), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        redo.target = self
+        file.addItem(.separator())
         file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let view = submenu("View")
         view.addItem(
@@ -235,7 +240,17 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         help.addItem(withTitle: "How to play", action: #selector(guide), keyEquivalent: "/").target = self
         NSApp.mainMenu = bar
     }
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        let available = window?.attachedSheet == nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
+        switch item.action {
+        case #selector(undo): return available && studio.loop.canUndo
+        case #selector(redo): return available && studio.loop.canRedo
+        case #selector(export): return available && studio.loop.count > 0 && !studio.exporting
+        default: return true
+        }
+    }
     @objc private func undo() { studio.loop.undo() }
+    @objc private func redo() { studio.loop.redo() }
     @objc private func export() { studio.export() }
     @objc private func keys() { studio.showingKeys.toggle() }
     @objc private func guide() { studio.showGuide() }

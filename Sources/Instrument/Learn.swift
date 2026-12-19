@@ -110,7 +110,7 @@ enum Lesson: String, CaseIterable {
             return [
                 ("M", "Start the metronome. For a fresh loop choose two bars and count four beats in each."),
                 ("R   P", "Arm with R, then start with P. Play a chord in each bar. During playback, R queues another take."),
-                ("⌘Z", "Undo the last take. Switch synths while the loop plays to hear the same phrase in a new voice."),
+                ("⌘Z", "Undo one take. Bring it back with ⇧⌘Z. Press P to pause and resume, or click Stop to rewind."),
             ]
         case .discover:
             return [

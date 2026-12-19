@@ -311,9 +311,10 @@ Gesture time covers the performance queue, neural prediction and synth submissio
 | ← / → | Previous or next sound. |
 | ↑ / ↓ | Master volume. |
 | R | Arm the first pass. On a playing loop, queue an overdub on the next downbeat. Press again to end a take early or cancel arming. |
-| P | Play or stop. On an empty loop, load the Undertow study when selected, or the La Jolla demo for other sounds. Both follow key and scale. |
+| P | Play, pause or resume. Click Stop to rewind. P stops when recording, armed during playback or following MIDI clock. With an empty local loop, P loads the Undertow study when selected or the La Jolla demo for other sounds. |
 | M | Toggle the metronome during playback and recording. |
-| ⌘Z / ⌘E | Remove the last recorded pass or export the loop as a 48 kHz, 24-bit stereo WAV. |
+| ⌘Z / ⇧⌘Z | Undo or redo a take with its mix. Recording another take, clearing the loop or loading a different performance discards redo history. |
+| ⌘E | Export the loop as a 48 kHz, 24-bit stereo WAV. |
 | ⌘R / ⌘Q | Restart or quit InstruPad. |
 | / | Show or hide the playable keyboard map. |
 | ? or ⌘/ | Open the playing guide. |
@@ -339,7 +340,7 @@ Each recorded gesture retains its original pitch and key. Changing to a scale of
 - The mixer faders adjust each layer’s gain. The three layer strips set pan, octave and input. Melody follows the surface and letter keys. Keyboard only includes chords. Chords only follows the number row. For a split setup, try **Blue Hour** or **Rosin & Air**.
 - **Sound** adjusts tone, vibrato and envelope times. **Effects** adjusts stereo delay, feedback, reverb, drive and compression. Echo sets the amount and Delay sets the beat division. Drag a knob up or right, hold Shift for fine changes, or double-click to reset. Press C to adjust the pressure response curve.
 - Press **,** for Tremolo or **.** for Echo. You can also click the shortcut beside either knob. **OFF** means the effect is bypassed. Tap again to hear your settings, even during playback.
-- During playback, **←** and **→** or the preset menu switch the sound of held and upcoming notes. Choose an individual layer to change just that part. Timing, pressure, bends and the original takes are preserved. The new mix carries through to the next pass, relaunch and WAV export. Use **Restore recorded instruments** in the bars menu to return to the original sounds. Choose a different sound while stopped to play over the loop or record another part without changing earlier takes.
+- During playback or pause, **←** and **→** or the preset menu switch the sound of held and upcoming notes. Choose an individual layer to change just that part. Timing, pressure, bends and the original takes are preserved. The new mix carries through to the next pass, relaunch and WAV export. Use **Restore recorded instruments** in the bars menu to return to the original sounds. Choose a different sound while stopped to play over the loop or record another part without changing earlier takes.
 - The loop-length menu chooses 1, 2, 4, 8 or 16 bars of 4/4 before recording. The current session and loop are restored on relaunch. The app keeps one working loop under ~/Library/Application Support/InstruPad. Export before clearing it. Effects are global and also shape existing takes.
 
 ## MIDI and touch hardware

@@ -131,15 +131,18 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             onTransport(transport)
         }
     }
-    var bars = 4
+    var bars = 4 {
+        didSet { if bars != oldValue && paused { stop() } }
+    }
     var metronome = false
     var playing = false
+    private(set) var paused = false
     var recording = false
     var armed = false
     var followsClock = false {
         didSet {
             guard oldValue != followsClock else { return }
-            if followsClock && playing {
+            if followsClock && (playing || paused) {
                 let pending = recording || armed
                 stop()
                 armed = pending
@@ -149,6 +152,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         }
     }
     var count = 0
+    private(set) var revision = 0
     var beats: Int { bars * 4 }
     var secondsPerBeat: Double { 60 / Double(bpm) }
     private let uptime: () -> Double
@@ -162,6 +166,11 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     @ObservationIgnored private var lastTick = -1
     @ObservationIgnored private var clickEnd = 0.0
     @ObservationIgnored private var takes: [[BeatEvent]] = []
+    // A take is its original gestures AND the non-destructive edits to its
+    // sound. Only committed takes go to disk or into an exported score.
+    private var undone: [(events: [BeatEvent], sound: PlaybackSound, bars: Int)] = []
+    var canUndo: Bool { !recording && !armed && count > 0 }
+    var canRedo: Bool { !recording && !armed && !undone.isEmpty }
     @ObservationIgnored private var take: [BeatEvent] = []
     @ObservationIgnored private var held: [Int: Hit] = [:]
     @ObservationIgnored private(set) var sounding: [Int: Hit] = [:]
@@ -188,7 +197,12 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     @ObservationIgnored var onSave: () -> Void = {}
     @ObservationIgnored var onTransport: (FlowTransport) -> Void = { _ in }
     var transport: FlowTransport { FlowTransport(bpm: bpm, anchor: playing ? anchor : nil) }
-    var position: Double { playing ? current.truncatingRemainder(dividingBy: Double(beats)) : 0 }
+    var position: Double { playing || paused ? current.truncatingRemainder(dividingBy: Double(beats)) : 0 }
+    // The transport buttons can arrive between two timer callbacks. Read
+    // the same clock as the recorder, preserving an exact seek downbeat
+    // when subtracting the anchor rounds just below the requested beat.
+    private var playhead: Double { max(current, (now - anchor) / secondsPerBeat) }
+    private var captureEnd: Double { min(Double(beats), playhead - Double(cycle * beats)) }
 
     init(ptr: OpaquePointer, uptime: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }) {
         self.ptr = ptr
@@ -196,6 +210,9 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     }
 
     func toggleRecord() {
+        // Start a new overdub from the downbeat, never halfway through a
+        // paused bar. A blank or cancelled take keeps the redo stack.
+        if paused { stop() }
         if recording {
             finish(at: position)
         } else if armed {
@@ -241,7 +258,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
 
     func play(at time: Double? = nil) {
         guard !playing && !followsClock else { return }
-        start(at: time ?? now, beat: 0)
+        start(at: time ?? now, beat: paused ? current : 0)
     }
 
     /// Only Start, Continue and Song Position seek. Ordinary F8 clock
@@ -251,7 +268,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         if seek && playing {
             timer?.invalidate()
             if recording {
-                finish(at: position)
+                finish(at: captureEnd)
                 armed = true
             }
             silence()
@@ -276,6 +293,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     }
 
     private func start(at time: Double, beat: Double) {
+        paused = false
         if armed {
             recording = true
             armed = false
@@ -283,7 +301,8 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         current = beat
         cycle = Int(beat) / beats
         next = 0
-        lastTick = -1
+        // A seek or resume between beats waits for the next real click.
+        lastTick = beat == beat.rounded(.down) ? -1 : Int(beat)
         anchor = time - beat * secondsPerBeat
         let offset = beat.truncatingRemainder(dividingBy: Double(beats))
         if offset > 0 {
@@ -311,28 +330,51 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         tick()
     }
 
-    func stop() {
+    func pause() {
+        // External transport owns Continue. Stopping a recording commits
+        // its held notes and disarms the next pass as Stop always has.
+        guard !followsClock, !armed, !recording else { return stop() }
+        guard playing else { return }
+        halt(keepPosition: true)
+    }
+
+    func stop() { halt(keepPosition: false) }
+
+    private func halt(keepPosition: Bool) {
         timer?.invalidate()
         timer = nil
-        if recording { finish(at: position) }
+        if recording { finish(at: captureEnd) }
         let wasPlaying = playing
+        // Preserve the absolute beat, including elapsed loop cycles. A
+        // resumed MIDI sender must send Song Position + Continue at a wrap.
+        current = keepPosition ? playhead : 0
+        paused = keepPosition
         playing = false
-        if wasPlaying { onTransport(transport) }
         armed = false
         silence()
+        if wasPlaying { onTransport(transport) }
     }
 
     func undo() {
+        guard canUndo else { return }
         stop()
-        if !takes.isEmpty {
-            takes.removeLast()
-            instruments.removeLast()
-        }
+        undone.append((takes.removeLast(), instruments.removeLast(), bars))
+        rebuild()
+    }
+
+    func redo() {
+        guard canRedo else { return }
+        stop()
+        let restored = undone.removeLast()
+        if takes.isEmpty { bars = restored.bars }
+        takes.append(restored.events)
+        instruments.append(restored.sound)
         rebuild()
     }
 
     func load(_ tracks: [[BeatEvent]], persist: Bool = true, instruments saved: [PlaybackSound]? = nil) {
         stop()
+        undone.removeAll()
         takes = tracks
         if let saved, saved.count == tracks.count {
             instruments = saved
@@ -352,7 +394,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     // Only the takes that exist when the change is made follow the new sound.
     // An overdub can still have its own instrumentation.
     func changeSound(from old: Scene, to scene: Scene, replacing slots: Set<Int>) {
-        guard playing, count > 0, !slots.isEmpty || old.layers != scene.layers || old.layerMode != scene.layerMode
+        guard playing || paused, count > 0, !slots.isEmpty || old.layers != scene.layers || old.layerMode != scene.layerMode
         else { return }
         var mix = instruments
         for i in mix.indices {
@@ -421,6 +463,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             take.append(BeatEvent(beat: max(take.last?.beat ?? 0, beat), kind: .off, hit: hit))
         }
         held.removeAll()
+        undone.removeAll()
         takes.append(take)
         instruments.append(PlaybackSound())
         take = []
@@ -439,6 +482,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         }
     }
     private func makeScore() {
+        defer { revision &+= 1 }
         // A single planted finger can start multiple overdubs. Reassign
         // collisions from the top of the available signed layer-ID range.
         var used = Set<Int>()
@@ -489,7 +533,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     }
 
     private func tick() {
-        current = max(0, (now - anchor) / secondsPerBeat)
+        current = playhead
         let round = Int(current) / beats
         if round > cycle {
             if recording { finish(at: Double(beats)) }

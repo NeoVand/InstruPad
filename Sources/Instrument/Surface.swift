@@ -406,9 +406,9 @@ struct Guide: View {
                                 "R",
                                 "Arm the first pass. During playback, queue an overdub for the next downbeat. Press again to cancel arming or end a take."
                             ),
-                            ("P", "Play or stop. On an empty loop, load a demo. If armed, start recording."),
+                            ("P", "Play, pause or resume. During recording or MIDI Follow, P stops. Click the square to rewind."),
                             ("M", "Toggle the metronome."),
-                            ("⌘Z", "Remove the last take."),
+                            ("⌘Z", "Undo the last take. Press ⇧⌘Z to restore it with its mix."),
                             ("⌘E", "Export the loop as a stereo WAV."),
                         ])
                     group(
