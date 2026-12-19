@@ -66,9 +66,9 @@ enum Lesson: String, CaseIterable {
         switch self {
         case .touch:
             return [
-                ("Return", "Close the guide. Press Return for Perform. Touch lightly, then slide right for pitch and up for brightness."),
-                ("Press", "Lean in slowly. On Force Touch, hold the deeper click and pull sideways to bend the note."),
-                ("Return", "Get the pointer back. If notes start too loud, open Pressure with C and choose Gentle."),
+                ("Return", "Close the guide and enter Perform. Slide right two notes, then come back to the first."),
+                ("Press", "Lean in slowly to hear each click add a voice. Hold the deeper click and pull sideways to bend."),
+                ("⌥C", "Fit your touch with one slow press. Compare with ← →. Press ⌥C to keep it or C to cancel. Return brings back the pointer."),
             ]
         case .keys:
             return [
@@ -219,6 +219,19 @@ struct LearnGuide: View {
                     Label("Back", systemImage: "arrow.left").frame(width: 78, height: 30)
                 }.buttonStyle(HardwareKey(subtle: true)).disabled(index == 0)
                 Spacer()
+                if lesson == .touch {
+                    Button {
+                        s.lessonAudio.stop()
+                        show = false
+                        s.retryPressureFit()
+                    } label: {
+                        Label("Fit touch", systemImage: "touchid").frame(width: 108, height: 30)
+                    }.buttonStyle(HardwareKey(subtle: true))
+                        .disabled(!s.mayAudition)
+                        .help(s.mayAudition ? "Close this guide and start a pressure fit    ⌥C"
+                              : "Finish or disarm recording to fit your touch")
+                    Spacer()
+                }
                 Button {
                     if index + 1 < items.count { lesson = items[index + 1] } else { show = false }
                 } label: {
@@ -250,7 +263,7 @@ private struct LessonDiagram: View {
     var body: some View {
         VStack(spacing: 9) {
             switch lesson {
-            case .touch: pad
+            case .touch: LearnTouch(s: s)
             case .keys: keys
             case .layers: layers
             case .sound: dials
@@ -266,53 +279,6 @@ private struct LessonDiagram: View {
         .padding(.horizontal, 15)
         .font(.system(size: 13, weight: .medium, design: .rounded))
         .tint(.moss)
-    }
-
-    private var pad: some View {
-        let lane = s.keymap.index(position)
-        let note = noteName(s.keymap.pitch(lane))
-        return VStack(spacing: 6) {
-            HStack {
-                Text(pitchNames[s.keymap.root] + " " + s.keymap.scale.rawValue).foregroundStyle(Color.moss)
-                Spacer()
-                Text("Drag to explore pitch").foregroundStyle(Color.muted)
-            }
-            GeometryReader { g in
-                ZStack {
-                    HStack(spacing: 2) {
-                        ForEach(0..<s.keymap.count, id: \.self) { i in
-                            VStack {
-                                Spacer()
-                                Text(noteName(s.keymap.pitch(i)))
-                                    .fontWeight(.semibold).foregroundStyle(i == lane ? Color.moss : .pearl)
-                            }.padding(.bottom, 5).frame(maxWidth: .infinity)
-                                .background(Color.moss.opacity(i == lane ? 0.21 : 0.045), in: RoundedRectangle(cornerRadius: 6))
-                        }
-                    }
-                    Canvas { context, size in
-                        for i in 0...15 {
-                            var line = Path()
-                            for j in 0...125 {
-                                let x = Double(j) / 125, d = x - position
-                                let wave = sin(11 * x + Double(i) * 0.16) * 5
-                                let peak = exp(-100 * d * d) * (18 - Double(i) * 0.86)
-                                let p = CGPoint(x: size.width * x, y: 28 + wave - peak)
-                                if j == 0 { line.move(to: p) } else { line.addLine(to: p) }
-                            }
-                            context.stroke(line, with: .color((i < 9 ? Color.moss : .iris).opacity(0.45)), lineWidth: 0.7)
-                        }
-                    }
-                    Circle().fill(Color.moss).frame(width: 10, height: 10).shadow(color: .moss, radius: 7)
-                        .position(x: max(5, min(g.size.width - 5, position * g.size.width)), y: 10 + sin(11 * position) * 5)
-                }
-                .contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged {
-                    position = unit($0.location.x / max(1, g.size.width))
-                })
-            }
-            .frame(height: 68).accessibilityElement(children: .ignore)
-            .accessibilityLabel("Pitch").accessibilityValue(note)
-            .accessibilityAdjustableAction { position = unit(position + ($0 == .increment ? 1 : -1) / Double(s.keymap.count)) }
-        }
     }
 
     private var keys: some View {

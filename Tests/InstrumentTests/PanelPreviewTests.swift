@@ -105,6 +105,15 @@ final class PanelPreviewTests: XCTestCase {
             .background(Color.coast).environment(\.colorScheme, .dark)
         try capture("mirror", panel, studio: s, size: CGSize(width: 750, height: 177))
         s.flow = FlowSettings()
+        // Hold the Air event long enough for a deterministic offscreen image.
+        let phrase = TouchPractice.score(s.keymap, lane: 5)
+        var air = try XCTUnwrap(phrase.first { $0.hit.neural?.click?.stage == 2 })
+        air.kind = .on
+        air.beat = 0
+        s.listenToLesson([air, BeatEvent(beat: 2, kind: .off, hit: air.hit)])
+        let playing = LearnGuide(s: s, show: .constant(true), initial: .touch)
+        try capture("lesson-touch", playing, studio: s, size: CGSize(width: 680, height: 500))
+        s.lessonAudio.stop()
         for (index, lesson) in Lesson.allCases.enumerated() {
             let guide = LearnGuide(s: s, show: .constant(true), initial: lesson)
             try capture("lesson-\(index + 1)", guide, studio: s, size: CGSize(width: 680, height: 500))

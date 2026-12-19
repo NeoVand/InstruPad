@@ -161,6 +161,13 @@ enum LayerPractice: Equatable {
 @Observable final class LessonAudio {
     private(set) var playing = false
     private(set) var cue: Int?
+    // The pointer in the Trackpad lesson follows the event just sent to
+    // the synth, including guided-note hysteresis and click ownership.
+    struct Contact {
+        let x, pitch, pressure: Double
+        let stage: Int
+    }
+    private(set) var contact: Contact?
     private(set) var waitingForReply = false
     @ObservationIgnored private weak var owner: Studio?
     @ObservationIgnored private var timer: Timer?
@@ -231,6 +238,7 @@ enum LayerPractice: Equatable {
         held.removeAll()
         score.removeAll()
         practice = nil
+        contact = nil
         cue = nil
         waitingForReply = false
         owner = nil
@@ -246,6 +254,11 @@ enum LayerPractice: Equatable {
             index += 1
             perform(event, on: owner.audio.synth.ptr)
             held[event.hit.id] = event.kind == .off ? nil : event.hit
+            if let touch = event.hit.touch {
+                contact = event.kind == .off ? nil : Contact(
+                    x: event.hit.x, pitch: event.hit.pitch, pressure: touch.input,
+                    stage: event.hit.neural?.click?.stage ?? 0)
+            }
             if event.kind == .on {
                 cue = attacks
                 waitingForReply = false
