@@ -239,7 +239,7 @@ struct HandEngine {
                 continue
             }
             var hit = v.hit
-            if let old = hit.source, map.changesOnlyStroke(from: old) {
+            if let old = hit.source?.mode, old != map.mode, old.stepped && map.mode.stepped {
                 hit.source = map
                 hit.stringGain = nil
                 hit.ring = nil

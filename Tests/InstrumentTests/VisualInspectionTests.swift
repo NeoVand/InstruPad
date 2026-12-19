@@ -47,6 +47,11 @@ final class VisualInspectionTests: XCTestCase {
             s.keymap.root = 1
             s.keymap.scale = .harmonic
         }
+        if ProcessInfo.processInfo.environment["PAD_PREVIEW_STRUM"] == "1" {
+            s.keymap.mode = .strum
+            s.select(.silk)
+            s.playKey(PlayingKeys.chords[0], down: true)
+        }
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_KEYS"] == "1" {
             s.showingKeys = true
             s.playKey(PlayingKeys.chords[0], down: true)

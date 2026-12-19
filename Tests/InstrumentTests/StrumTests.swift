@@ -141,6 +141,34 @@ final class StrumTests: XCTestCase {
         XCTAssertEqual(s.hits.count, 1)
     }
 
+    func testLightsRememberCrossingsBetweenFramesAndShowTheOutgoingDamper() throws {
+        var brush = hand(chord: [38, 57, 66])
+        var lights = StringLights()
+        for i in 0...2 {
+            let time = Double(i) * 0.061
+            let event = try XCTUnwrap(brush.frame([finger(i)], at: time).first)
+            lights.receive(event, at: time)
+        }
+        let d = try XCTUnwrap(lights.pulses[map.pitch(0)])
+        let e = try XCTUnwrap(lights.pulses[map.pitch(1)])
+        XCTAssertGreaterThan(d.decay, e.decay * 4)
+        XCTAssertGreaterThan(d.strength(0.25), e.strength(0.25))
+        let f = try XCTUnwrap(lights.pulses[map.pitch(2)])
+        let stationary = try XCTUnwrap(brush.frame([finger(2)], at: 0.225).first)
+        lights.receive(stationary, at: 0.225)
+        XCTAssertEqual(lights.pulses[map.pitch(2)]?.start, f.start)
+        var arp = stationary
+        arp.kind = .on
+        arp.hit.arpeggiated = true
+        lights.receive(arp, at: 0.23)
+        XCTAssertEqual(lights.pulses[map.pitch(2)]?.start, f.start)
+        brush.config.splitOctaves = true
+        let upper = try XCTUnwrap(brush.frame([finger(2)], at: 0.26).first)
+        lights.receive(upper, at: 0.26)
+        XCTAssertEqual(lights.pulses[map.pitch(2) + 268]?.start, 0.26)
+        XCTAssertEqual(lights.pulses[map.pitch(2)]?.id, -1)
+    }
+
     @MainActor func testFirstCrossingAfterArmBeginsTakeWithANewGate() throws {
         let synth = try XCTUnwrap(rsCreate(48_000))
         defer { rsDestroy(synth) }

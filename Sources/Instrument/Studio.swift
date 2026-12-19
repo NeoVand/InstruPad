@@ -744,6 +744,7 @@ enum InputID: Hashable {
         loop.stop()
         release()
         midi.panic()
+        loop.strings = StringLights()
         rsPanic(ptr)
     }
     func release() {

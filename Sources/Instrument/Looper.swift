@@ -209,6 +209,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     // from both playback and the notes owned by the current take.
     @ObservationIgnored private var direct: [Int: Hit] = [:]
     @ObservationIgnored private var punch: (time: Double, count: Int)?
+    @ObservationIgnored var strings = StringLights()
     @ObservationIgnored private(set) var sounding: [Int: Hit] = [:]
     private struct Entry {
         var event: BeatEvent
@@ -289,6 +290,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         // Unstamped keyboard events and timestamped sensor events must cross
         // a pending wrap before the armed/recording decision, on the same clock.
         let stamp = time ?? now
+        strings.receive(event, at: stamp)
         if armed && !playing && !followsClock && event.hit.flowPart == nil && event.startsNote {
             play(at: stamp)
         }
@@ -833,6 +835,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             active[entry.event.hit.id] = entry.event.kind == .off ? nil : entry
             guard isTakeAudible(entry.track) else { continue }
             let e = resolve(entry)
+            if e.hit.source?.mode == .strum { strings.receive(e, at: now) }
             perform(e, on: ptr)
             sounding[e.hit.id] = e.kind == .off ? nil : e.hit
         }

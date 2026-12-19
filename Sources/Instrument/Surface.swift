@@ -223,6 +223,14 @@ struct PlaySurface: View {
                             .padding(.vertical, inset).frame(maxWidth: .infinity)
                         }
                     }.frame(width: g.size.width, height: playable)
+                        .background {
+                            if s.keymap.mode == .strum && !s.arp.capturesPad {
+                                let chord = Set(notes.filter { $0.input == .chords && $0.arpeggiated != true }
+                                    .map { Int($0.pitch.rounded()) % 12 })
+                                HarpStrings(map: s.keymap, split: split, lights: s.loop.strings,
+                                            chord: chord, now: ProcessInfo.processInfo.systemUptime)
+                            }
+                        }
                 }.allowsHitTesting(false)
                 if let error = s.audioError {
                     Text(error).foregroundStyle(.white).padding(12).background(
@@ -341,8 +349,9 @@ struct Guide: View {
                         [
                             (
                                 "Trackpad",
-                                "Slide to change pitch. Move up to brighten a note. In Guided or Snap, hold the second click, then pull sideways to bend."
+                                "Slide to change pitch. Move up to brighten a note. In Guided, Strum or Snap, hold the second click, then pull sideways to bend."
                             ),
+                            ("⌥S", "Toggle Strum. Sweep high to hear ringing strings or low to damp them. Hold 1–7 to favor chord tones. If Arp is using the pad, set its source to Chords."),
                             (
                                 "Legato",
                                 "Try Rosin & Air in Guided. Slide across an octave in one bow. Switch to Snap for a new bow on every note."
