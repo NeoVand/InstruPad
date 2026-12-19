@@ -25,6 +25,98 @@ final class TransportTests: XCTestCase {
         return BeatEvent(beat: beat, kind: kind, hit: hit)
     }
 
+    @MainActor func testMutedGuideTracksThePlayheadWithNoNotesInTheEngineOrExport() throws {
+        try withLoop { loop, time in
+            let score = [note(1, .on, 0.5), note(1, .off, 1.0)]
+            loop.load([score], persist: false)
+            loop.setTakeMix(TakeMix(muted: true), at: 0)
+            let revision = loop.revision
+            let map = Keymap()
+            func cues() -> [PracticeCue] { loop.padCues(map: map, split: false) }
+            loop.togglePadGuide()
+            XCTAssertEqual(loop.guidedTake, 0)
+            XCTAssertTrue(cues().isEmpty)
+            loop.play()
+            XCTAssertEqual(try XCTUnwrap(cues().first).until, 0.5, accuracy: 0.001)
+            time.now += 0.345
+            loop.pause()
+            let held = try XCTUnwrap(cues().first)
+            XCTAssertEqual(held.until, 0)
+            XCTAssertEqual(held.lane, 5)
+            time.now += 60
+            loop.bpm = 60
+            loop.play()
+            XCTAssertEqual(try XCTUnwrap(cues().first).until, 0)
+            XCTAssertTrue(loop.sounding.isEmpty)
+            XCTAssertTrue(loop.score.isEmpty)
+            XCTAssertTrue(loop.noteEdges.isEmpty)
+            loop.followsClock = true
+            loop.follow(ClockBeat(position: 3.75, time: time.now, bpm: 150, seek: true))
+            XCTAssertEqual(try XCTUnwrap(cues().first).until, 0.75, accuracy: 0.001)
+            loop.follow(ClockBeat(position: 6, time: time.now, bpm: 96, seek: true))
+            XCTAssertTrue(cues().isEmpty)
+            loop.stop()
+            XCTAssertEqual(loop.revision, revision)
+            XCTAssertEqual(loop.snapshot().first?.count, score.count)
+        }
+    }
+
+    @MainActor func testPadGuideRemembersSelectionButNeverAttachesToReplacementData() throws {
+        try withLoop { loop, _ in
+            let melody = [note(1, .on, 0), note(1, .off, 2)]
+            var played = melody, arpeggiated = melody, partner = melody
+            for i in melody.indices {
+                played[i].hit.input = .keys
+                arpeggiated[i].hit.arpeggiated = true
+                partner[i].hit.flowPart = .reply
+            }
+            loop.load([played, melody, arpeggiated, partner, melody], persist: false)
+            XCTAssertEqual(loop.guideTakes, [1, 4])
+            loop.setTakeMix(TakeMix(muted: true), at: 1)
+            loop.togglePadGuide()
+            XCTAssertEqual(loop.guidedTake, 1, "Prefer a muted melody when no part was chosen")
+            loop.showPadGuide(for: 2)
+            XCTAssertEqual(loop.guidedTake, 1)
+            loop.showPadGuide(for: 4)
+            loop.togglePadGuide()
+            XCTAssertNil(loop.guidedTake)
+            loop.togglePadGuide()
+            XCTAssertEqual(loop.guidedTake, 4)
+            loop.undo()
+            XCTAssertNil(loop.guidedTake)
+            loop.redo()
+            XCTAssertNil(loop.guidedTake)
+            loop.togglePadGuide()
+            XCTAssertEqual(loop.guidedTake, 1)
+            loop.load([played, melody], persist: false)
+            XCTAssertNil(loop.guidedTake)
+            loop.showPadGuide(for: 1)
+            loop.load([], persist: false)
+            loop.togglePadGuide()
+            XCTAssertNil(loop.guidedTake)
+        }
+    }
+
+    @MainActor func testFollowingAMutedTakeDoesNotRecordItsGuide() throws {
+        try withLoop { loop, time in
+            let score = [note(1, .on, 0), note(1, .off, 2)]
+            loop.load([score], persist: false)
+            loop.setTakeMix(TakeMix(muted: true), at: 0)
+            loop.showPadGuide(for: 0)
+            loop.toggleRecord()
+            XCTAssertTrue(loop.recording)
+            XCTAssertFalse(loop.padCues(map: Keymap(), split: false).isEmpty)
+            loop.record(note(2, .on, 0))
+            time.now += 0.5
+            loop.record(note(2, .off, 1))
+            loop.stop()
+            XCTAssertEqual(loop.guidedTake, 0)
+            XCTAssertEqual(loop.snapshot().last?.map(\.hit.id), [2, 2])
+            XCTAssertEqual(loop.score.count, 2)
+            XCTAssertEqual(loop.count, 2)
+        }
+    }
+
     @MainActor func testPauseResumesOnlyHeldVoicesAtLatestPressureWithNewSoundTempoAndKey() throws {
         try withLoop { loop, time in
             var pressure = note(2, .move, 1, pressure: 0.9)

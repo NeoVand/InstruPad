@@ -160,7 +160,12 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         }
     }
     var bars = 4 {
-        didSet { if bars != oldValue && paused { stop() } }
+        didSet {
+            if bars != oldValue {
+                if paused { stop() }
+                clearPadGuide()
+            }
+        }
     }
     var metronome = false
     var playing = false
@@ -226,6 +231,48 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     }
     private(set) var hasSolos = false
     private(set) var playerTakes: Set<Int> = []
+    // Rehearsal is visual only. Never inject a guide into the event
+    // timeline, MPE, a new overdub, haptics or the Metal contact stream.
+    private(set) var guideTakes: Set<Int> = []
+    private(set) var guidedTake: Int?
+    @ObservationIgnored private var lastGuide: Int?
+    @ObservationIgnored private var guideLine: PracticeLine?
+
+    private func clearPadGuide() {
+        guidedTake = nil
+        lastGuide = nil
+        guideLine = nil
+    }
+
+    func showPadGuide(for index: Int?) {
+        guard let index else {
+            guidedTake = nil
+            return
+        }
+        guard guideTakes.contains(index), takes.indices.contains(index) else { return }
+        if lastGuide != index {
+            let line = PracticeLine(events: takes[index], beats: beats)
+            guard !line.isEmpty else { return }
+            guideLine = line
+            lastGuide = index
+        }
+        guidedTake = index
+    }
+
+    func togglePadGuide() {
+        if guidedTake != nil {
+            showPadGuide(for: nil)
+        } else {
+            let muted = guideTakes.filter { instruments[$0].mix.muted }.max()
+            showPadGuide(for: lastGuide ?? muted ?? guideTakes.max())
+        }
+    }
+
+    func padCues(map: Keymap, split: Bool) -> [PracticeCue] {
+        guard guidedTake != nil, playing || paused, let guideLine else { return [] }
+        return guideLine.cues(at: position, map: map, split: split)
+    }
+
     var score: [BeatEvent] {
         timeline.compactMap { isTakeAudible($0.track) ? resolve($0) : nil }
     }
@@ -503,6 +550,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         stop()
         if persist { onWillReplace() }
         undone.removeAll()
+        clearPadGuide()
         takes = tracks
         if let saved, saved.count == tracks.count {
             instruments = saved
@@ -758,6 +806,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         }.sorted { $0.event.beat < $1.event.beat }
         edges.removeAll(keepingCapacity: true)
         var players = Set<Int>()
+        var guides = Set<Int>()
         var sampledAt: [Int: Double] = [:]
         for i in timeline.indices {
             // A held live note can cross the loop boundary. Its recorded copy
@@ -768,7 +817,10 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             // A switch to a sampled instrument needs the interval since its
             // last sample start, even if the original layer was a synth.
             if event.kind == .on {
-                if hit.flowPart == nil { players.insert(timeline[i].track) }
+                if hit.flowPart == nil {
+                    players.insert(timeline[i].track)
+                    if hit.playbackInput == .pad && hit.arpeggiated != true { guides.insert(timeline[i].track) }
+                }
                 sampledAt[hit.id] = hit.pitch
             } else if event.kind == .off {
                 sampledAt[hit.id] = nil
@@ -779,6 +831,10 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             }
         }
         playerTakes = players
+        guideTakes = guides
+        // Takes only append or undo from the end. Loading a replacement,
+        // even one with matching indices, always clears the cached part.
+        if let lastGuide, !guides.contains(lastGuide) { clearPadGuide() }
     }
     private func rebuild() {
         makeScore()
