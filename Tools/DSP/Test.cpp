@@ -232,14 +232,19 @@ void benchmark(int size, bool color, bool direct = false, bool editor = false) {
         ratios.push_back(ratio);
         for (int j=0; j<size; ++j) assert(std::isfinite(l[j]) && std::isfinite(r[j]));
     }
+    const auto worst = std::max_element(ratios.begin(), ratios.end());
+    const double worstAt = double(worst - ratios.begin()) * size / rate;
+    const auto misses = std::count_if(ratios.begin(), ratios.end(), [](double x) { return x > 1; });
+    const double first = ratios.front();
     std::sort(ratios.begin(), ratios.end());
     auto stats = rsRenderStats(s);
     assert(stats.count == 256 && stats.average > 0 && stats.peak >= stats.p95);
     double avg = total / ratios.size();
     double p95 = ratios[(ratios.size()*95 - 1) / 100];
     std::printf("30 voices %3d frames %s   avg %5.2f%%  p95 %5.2f%%  max %6.2f%%  "
-                "(avg %.1f us, p95 %.1f us)\n", size, editor ? "synth+LFO" : direct ? "Undertow" : color ? "spectral" : "original",
-                100*avg, 100*p95, 100*ratios.back(), 1e6*avg*size/rate, 1e6*p95*size/rate);
+                "(avg %.1f us, p95 %.1f us, onset %.1f us, worst at %.3fs, %lld over deadline)\n", size, editor ? "synth+LFO" : direct ? "Undertow" : color ? "spectral" : "original",
+                100*avg, 100*p95, 100*ratios.back(), 1e6*avg*size/rate, 1e6*p95*size/rate,
+                1e6*first*size/rate, worstAt, static_cast<long long>(misses));
     rsDestroy(s);
 }
 } // namespace
