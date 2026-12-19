@@ -10,21 +10,39 @@ Open the app in Finder or run `open dist/InstruPad.app` after [building](#build)
 
 Open the **graduation cap** or press **?**. Eleven illustrated lessons cover first notes through MIDI sync. Start with the [Low Sun walkthrough](../Docs/Video/LowSun.mp4) to hear the new voices together.
 
-**Build a sound.** Click the big instrument name, then choose **Electric keys → Beach Bum**. The sound browser switches the whole mix. Clicking an individual layer name changes just that part. There are 57 new recipes across Twin Prism, E Piano, Organ, Wavetable, Axis, Dissolve, Hard Sync, Simple and Bandpasser. These native models adapt the OP-XY Agent synthesis approach for per-note expression. The 16 original performances are under **Originals**.
+**Build a sound.** Click the big instrument name, then choose **Electric keys → Beach Bum**. The sound browser switches the whole mix. Clicking an individual layer name changes just that part. There are 66 new recipes across Twin Prism, E Piano, Organ, Wavetable, Axis, Dissolve, Hard Sync, Simple and Bandpasser. These native models adapt the OP-XY Agent synthesis approach for per-note expression. The 16 original performances are under **Originals**.
 
 **Play the knobs.** Click the slider icon beside the layer meter or press **⌥1–3**. The center of the instrument shows that layer’s controls. Hold a key while changing **Punch** and **Tine** on the piano, **Rotor** and **Speed** on the organ, or **Stack** on Axis. The original voices have Filter and LFO pages. Choose **Full edit** for Listen, Before, Vary, Revert and Copy to. Use **Save as…** in the top browser to give the three-layer mix a new name. Recover the entire sound from Saved, or borrow just one voice from the layer browser’s Saved tab.
 
-**Turn movement into tone.** On the Filter page, lower Cutoff and turn Sweep clockwise past the middle. The attack brightens and then settles. Try Ladder for a stronger low-pass slope or Notch to carve out a narrow band. On the LFO page choose a shape, a tempo division, a target and an amount. Try Triangle → Position on Vowel over one bar. Each note starts its own oscillator at the loop tempo. The separate Motion LFO still follows your hand or the shared beat.
+**Turn movement into tone.** On the Filter page, lower Cutoff and turn Sweep clockwise past the middle. The attack brightens and then settles. Try Ladder for a stronger low-pass slope or Notch to carve out a narrow band. On the LFO page choose a shape, a tempo division, a target and an amount. Try Triangle → Position on Vowel over one bar. **Note** restarts the wave on every strike. **Grid** shares its position across fingers and short arpeggio steps. The separate Motion LFO follows your hand or the shared beat.
+
+**Listen before you edit.** Stop the loop and disarm recording, open **? → Filter & LFO**, then click **Listen**. Move Cutoff and Amount during the phrase. Switch to Grid to hear the filter open across four quick notes. In **Synths**, drag the four practice knobs during playback. In **Arpeggiator**, try the different note orders. These exercises leave your settings, recordings and MIDI output alone.
+
+[![Filter and LFO lesson with the shared beat, two practice controls and Listen.](Images/grid-lesson.jpg)](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Audio/grid-lesson.m4a)
+
+[Compare the same phrase with Note first and Grid at 3.75 seconds.](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Audio/grid-lesson.m4a) On the instrument, switch either way in Perform using **⌥1–3**, then **←** from the first control and **↑ ↓**. A new free Arp run starts its own beat. Duet Latch can supply the beat instead. Recording, playback and incoming MIDI clock take priority. Loop playback and WAV export restart the wave at each downbeat of the whole loop, even for dotted divisions. In free play, the wave continues through silence.
 
 **Use both hands.** Turn on **Arp** with **⌥A**, hold **1** and play above it with the trackpad. The arrow beside Arp opens pattern, style, rate, octaves, gate, swing, spread and glide. Choose **Touch** for a single-finger harmony in your scale. Disable harmony to supply all the pitches yourself. **Hold** remembers the grip until you play another or switch it off. **Esc** releases it. The recorder keeps the individual notes. Playing the take does not run them through Arp a second time.
 
 **Stay in Perform.** Press **⌥1–3** to jump straight to a layer and use **← →** to choose a control and **↓ ↑** to change it. Press **Tab** to leave the live controls. **Tab** also opens them from scratch. **−** and **=** change groups, including Arpeggio. **… → Haptic guides** adds optional tactile landmarks for roots or settled pitches. Try gently rolling an elongated fingertip with Enhanced input enabled to hear Area Blend change. See [trackpad notes](TrackpadResearch.md) for hardware constraints.
+
+### Play Moon Pool
+
+[Listen in stereo](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Audio/MoonPool.m4a) and [download the editable performance](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Examples/MoonPool.zip). Unzip the file, press **⌘O** in the 3.5 preview and open **MoonPool.instrupad**. **P** plays eight bars in D major at 96 BPM. The keys move left and right over a bar. A lower finger adds Undercurrent on bar two. Wind Harp carries the upper melody.
+
+1. With the loop stopped, press **⌘Z** once to take out Wind Harp. Choose **Shared pulse → Wind Harp** before pressing **P**. This keeps the two backing takes on their original instruments.
+2. Play the upper half of the split pad. Start with D, E and F♯ on the three leftmost lanes. Hold F♯ and rock gently. Leave a gap before you try A.
+3. **⇧⌘Z** brings the melody back if you haven't recorded another take. To build the pattern yourself, try **Shared pulse → Moon Pool** with **Arp → Chords**, **Up / down**, eighth notes and two octaves. Hold each number for one bar. The progression is **6 4 1 5 · 6 4 2 5**.
+
+The [score](../Tests/InstrumentTests/SharedPulseTests.swift) uses the arpeggiator and simulated touches, then reopens the performance to render the audio. Run `PAD_PULSE_DEMO=1 swift test -c release --filter SharedPulseTests` to regenerate both files in `.build`.
 
 ### Three ways to start a phrase
 
 Play a short tap, hold the next note and press slowly through the first click. **Electric keys → Daybreak** starts with an upright hammer and adds electric tines and bow. **Bowed & breath → Sunbreak** lets you pluck a string over softer chord keys. **Drifting pads → Morning Glass** puts a celeste one octave up on the melody. All three use Rise, so you can control when the upper layers enter. For a subtle change, rest just past the first click before pressing any harder.
 
 ### Save and reopen a performance
+
+**Pick up a chord before the downbeat.** While a loop plays, press **R** and start your next chord or fingertip note just before the loop comes around. The new take starts with the notes still sounding, including common tones you keep through a chord change. Duet and Arp enter on their next attacks.
 
 1. Press **R** and play a phrase. When the pass ends, use **P** to pause and resume. Play or pause to try a different sound on the recording. Click the square to rewind before choosing an instrument for the next overdub.
 2. Press **⌘Z** to remove one take, or **⇧⌘Z** to bring it back with its mix. Finish or disarm recording first. Redo lasts until the next recorded take, a replacement loop or quitting.
