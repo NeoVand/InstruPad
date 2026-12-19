@@ -8,7 +8,7 @@
 using namespace rs;
 
 namespace {
-enum class Action { On, Move, Level, Off, Panic, Set, Color };
+enum class Action { On, Move, Level, Off, Panic, Set, Color, Shape };
 struct Command {
     Action action;
     int id = 0, patch = 0;
@@ -19,6 +19,8 @@ struct Command {
     bool finger = false;
     int hand = -1;
     float link = 0;
+    RSPart part = RSLead;
+    RSShape shape = neutralShape;
 };
 
 // Producers serialize writes. The audio thread takes a bounded snapshot.
@@ -34,7 +36,7 @@ class Queue {
         unsigned h = head.load(std::memory_order_relaxed);
         unsigned used = h - tail.load(std::memory_order_acquire);
         if (used >= size-128 && (event.action == Action::Move || event.action == Action::Level ||
-                                 event.action == Action::Color))
+                                 event.action == Action::Color || event.action == Action::Shape))
             return;
         if (used >= size) {
             reset.store(true, std::memory_order_release);
@@ -145,14 +147,17 @@ struct RSynth {
     // Preserve all short fades even on 10-finger, three-layer rearticulations.
     std::array<Voice, 48> stealing;
     uint32_t seed = 382937, nextSteal = 0;
+    bool configured = false;
     RSControls controls = rsDefaults(), target = rsDefaults();
 
     explicit RSynth(float rate) : rate(rate), effects(rate), timing(rate) {}
 
     void noteOn(int id, int patch, float midi, float velocity, float pressure,
-                float slide, float gain, float pan, float touchLevel = -1) {
-        queue.push({Action::On, id, std::max(0,patch), clamp(velocity),
-            {clamp(midi,0,127), clamp(pressure), clamp(slide), clamp(gain), clamp(pan,-1,1), touchLevel}});
+                float slide, float gain, float pan, float touchLevel = -1, RSPart part = RSLead) {
+        Command c{Action::On, id, std::max(0,patch), clamp(velocity),
+            {clamp(midi,0,127), clamp(pressure), clamp(slide), clamp(gain), clamp(pan,-1,1), touchLevel}};
+        c.part = part;
+        queue.push(c);
     }
     void move(int id, float midi, float pressure, float slide, float touchLevel = -1) {
         queue.push({Action::Move, id, 0, 0,
@@ -192,8 +197,10 @@ struct RSynth {
             Voice &next = allocate();
             next.start(c.id, c.patch, c.e, c.velocity, seed, rate, samples);
             next.patchChange = patchChange;
+            next.shaper.set(c.shape, true);
+            next.part = c.part;
             board.connect(int(&next - voices.data()), c.hand, c.link, true);
-            if (c.finger) next.color.set(c.color, true);
+            if (c.finger) next.express(c.color, true);
             break;
         }
         case Action::Move:
@@ -203,7 +210,7 @@ struct RSynth {
                 if (c.finger) {
                     v->target.gain = c.e.gain;
                     v->target.pan = c.e.pan;
-                    v->color.set(c.color, v->age == 0);
+                    v->express(c.color, v->age == 0);
                     board.connect(int(v - voices.data()), c.hand, c.link, false);
                 }
                 v->target.force = c.e.force;
@@ -218,8 +225,11 @@ struct RSynth {
                 v->target.pan = c.e.pan;
             }
             break;
+        case Action::Shape:
+            if (auto *v = find(c.id)) v->shaper.set(c.shape, false);
+            break;
         case Action::Color:
-            if (auto *v = find(c.id)) v->color.set(c.color, v->age == 0);
+            if (auto *v = find(c.id)) v->express(c.color, v->age == 0);
             break;
         case Action::Off:
             if (auto *v = find(c.id)) v->held = false;
@@ -235,6 +245,11 @@ struct RSynth {
             break;
         case Action::Set:
             target = c.settings;
+            if (!configured) {
+                controls.chords = target.chords;
+                controls.duet = target.duet;
+                configured = true;
+            }
             break;
         }
     }
@@ -253,12 +268,15 @@ struct RSynth {
         controls.feedback = follow(controls.feedback, target.feedback, k);
         controls.compression = follow(controls.compression, target.compression, k);
         controls.drive = follow(controls.drive, target.drive, k);
+        controls.chords = follow(controls.chords, target.chords, k);
+        controls.duet = follow(controls.duet, target.duet, k);
         controls.delaySeconds = target.delaySeconds;
+        controls.bpm = target.bpm;
     }
 };
 
 RSControls rsDefaults(void) {
-    return {.76f, .56f, .20f, .42f, .20f, .29f, .18f, .37f, .33f, .09f, .375f};
+    return {.76f, .56f, .20f, .42f, .20f, .29f, .18f, .37f, .33f, .09f, .375f, 1.f, 1.f, 96.f};
 }
 
 RSynth *rsCreate(double sampleRate) {
@@ -284,6 +302,11 @@ bool rsAddSample(RSynth *s, int32_t patch, float rootMIDI, double sampleRate,
     return true;
 }
 
+void rsPartOn(RSynth *s, int32_t id, int32_t patch, float midi, float velocity,
+              float pressure, float slide, float gain, float pan, RSPart part) {
+    if (s) s->noteOn(id, patch, midi, velocity, pressure, slide, gain, pan, -1, part);
+}
+
 void rsOn(RSynth *s, int32_t id, int32_t patch, float midi, float velocity, float pressure,
           float slide, float gain, float pan) {
     if (s) s->noteOn(id, patch, midi, velocity, pressure, slide, gain, pan);
@@ -307,7 +330,24 @@ static RSColor normalized(RSColor c) {
         clamp(c.bloom), clamp(c.speed), clamp(c.tremolo), clamp(c.pulse), clamp(c.manual),
         clamp(c.bodyLayer), clamp(c.airLayer),
         clamp(c.motionTone, -1, 1), clamp(c.motionPan, -1, 1), clamp(c.motionPulse, -1, 1),
-        clamp(c.aftertouch)};
+        clamp(c.aftertouch), clamp(c.bowPitch, 0, 127), clamp(c.windPitch, 0, 127)};
+}
+void rsSynthOn(RSynth *s, int32_t id, int32_t patch, float midi, float velocity,
+               float pressure, float slide, float gain, float pan, float level,
+               RSShape shape, RSPart part, bool shaped, RSColor color, int32_t hand, float link) {
+    if (!s) return;
+    Command c{Action::On, id, patch, clamp(velocity),
+        {clamp(midi,0,127), clamp(pressure), clamp(slide), clamp(gain), clamp(pan,-1,1),
+         level < 0 ? -1.f : clamp(level)}, {}, normalized(color), shaped, hand,
+         hand >= 0 ? clamp(link) : 0.f, part};
+    c.shape = shape;
+    s->queue.push(c);
+}
+void rsShape(RSynth *s, int32_t id, RSShape shape) {
+    if (!s) return;
+    Command c{Action::Shape, id};
+    c.shape = shape;
+    s->queue.push(c);
 }
 void rsColor(RSynth *s, int32_t id, RSColor c) {
     if (s) s->queue.push({Action::Color, id, 0, 0, {}, {}, normalized(c)});
@@ -344,7 +384,7 @@ void rsSet(RSynth *s, RSControls c) {
     if (s) s->queue.push({Action::Set, 0, 0, 0, {}, {
         clamp(c.master), clamp(c.tone), clamp(c.attack), clamp(c.release), clamp(c.vibrato),
         clamp(c.reverb), clamp(c.delay), clamp(c.feedback), clamp(c.compression), clamp(c.drive),
-        clamp(c.delaySeconds, .03f, 1.5f)}});
+        clamp(c.delaySeconds, .03f, 1.5f), clamp(c.chords), clamp(c.duet), clamp(c.bpm, 30, 300)}});
 }
 float rsPeak(RSynth *s) { return s ? s->meter.load(std::memory_order_relaxed) : 0; }
 float rsResonance(RSynth *s) { return s ? s->resonance.load(std::memory_order_relaxed) : 0; }
@@ -376,10 +416,10 @@ void rsRender(RSynth *s, float *left, float *right, int32_t frames) {
             const Stereo before{left[tap], right[tap]};
             if (!stealing && s->board.linked(int(&v - s->voices.data()))) {
                 float dl[16]{}, dr[16]{};
-                v.render(dl, dr, n, s->rate, s->sine, s->controls, s->beat);
+                v.render(dl, dr, n, s->rate, s->sine, s->controls, s->beat, false, s->samples);
                 s->board.capture(int(&v - s->voices.data()), left+i, right+i, dl, dr, n);
             } else {
-                v.render(left+i, right+i, n, s->rate, s->sine, s->controls, s->beat, stealing);
+                v.render(left+i, right+i, n, s->rate, s->sine, s->controls, s->beat, stealing, s->samples);
             }
             auto& sum = layer[unsigned(v.id) & 3];
             sum.l += left[tap] - before.l;

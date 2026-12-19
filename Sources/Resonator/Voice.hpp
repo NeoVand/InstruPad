@@ -2,6 +2,11 @@
 #include "Signals.hpp"
 #include "Color.hpp"
 #include "Undertow.hpp"
+#include "Silk.hpp"
+#include "Coastal.hpp"
+#include "SpectrumKeys.hpp"
+#include "LayerShaper.hpp"
+#include "Drums.hpp"
 #include "PressureLayers.hpp"
 #include "Legato.hpp"
 
@@ -33,7 +38,24 @@ constexpr Patch patches[] = {
     {.009f, .135f, .93f, .44f, .34f,  6200, 1.38f,1.56f, .94f}, // Cello
     {.006f, .075f, .95f, .35f, .19f,  7900, 1.39f,1.52f,1.03f}, // Flute
     {.006f, .334f, .83f, .44f, .16f, 14000, 1.41f, .36f, .55f}, // Undertow
+    {.003f, .157f, 1.0f, .53f, .23f,  3700, 1.44f,1.82f,    0}, // Upright, decay in recording
+    {.003f, .182f, 1.0f, .61f, .18f,  5400, 1.39f, .48f, .31f}, // Silk
 };
+
+constexpr Patch editable[] = {
+//    atk     tail    sus   decay transient   Hz    k    trim   vib
+    {.009f, .155f, .78f, .45f, .17f, 4100, 1.23f, .51f, .39f}, // Twin Prism
+    {.002f, .163f, .05f, 1.58f,.20f, 6800, 1.36f, .56f, .15f}, // EP
+    {.006f, .121f, .94f, .32f, .13f, 6200, 1.42f, .51f, .22f}, // Organ
+    {.023f, .247f, .83f, .74f, .36f, 6800, 1.36f, .57f, .42f}, // Wavetable
+    {.066f, .294f, .88f, .52f, .36f, 6100, 1.38f, .52f, .69f}, // Axis
+    {.013f, .194f, .81f, .52f, .16f, 4600, 1.31f, .49f, .45f}, // Dissolve
+    {.005f, .114f, .65f, .27f, .18f, 5300, 1.16f, .51f, .54f}, // Hard sync
+    {.006f, .169f, .78f, .35f, .19f, 4200, 1.32f, .49f, .55f}, // Simple
+    {.076f, .370f, .95f, .62f, .41f, 6000, 1.34f, .56f, .32f}, // Bandpasser
+};
+inline bool isDrum(int id) { return id >= 19 && id <= 24; }
+inline bool isEditable(int id) { return id >= 25 && id < 25 + int(std::size(editable)); }
 
 struct Expression {
     float midi, force, slide, gain, pan;
@@ -44,6 +66,8 @@ struct Voice {
     bool restruck = false;
     bool patchChange = false;
     int id = 0, patch = 0;
+    RSPart part = RSLead;
+    Drums drums;
     Expression current{}, target{};
     float velocity = 0, age = 0;
     uint32_t noiseState = 1;
@@ -54,7 +78,13 @@ struct Voice {
     SVF lowL, lowR, formants[3];
     Color color;
     Undertow undertow;
+    Silk silk;
+    Coastal coastal;
+    SpectrumKeys keys;
+    LayerShaper shaper;
     PressureLayers layers;
+    Section section;
+    Stereo sectionAmp;
     bool sourceFinished = false;
     Stereo amp;
     Legato recording;
@@ -80,21 +110,42 @@ struct Voice {
         if (recording) recording.retarget(midi, all);
     }
 
+    void express(RSColor c, bool strike) {
+        section.set(c);
+        // Old takes keep their original fundamental and upper partials.
+        // Continuous aftertouch remains playable between physical clicks.
+        if (c.bowPitch > 0 || c.windPitch > 0) c.bodyLayer = c.airLayer = 0;
+        color.set(c, strike);
+    }
+
     void start(int noteID, int number, Expression e, float strike, uint32_t seed,
                float rate, const std::vector<Sample>& all) {
         *this = Voice{};
         id = noteID; current = target = e; velocity = strike;
-        patch = number == 16 ? 16 : std::min(15, number);
+        if (isDrum(number)) {
+            patch = number;
+            active = held = true;
+            drums.start(number, rate, strike, e.slide, seed);
+            return;
+        }
+        patch = ((number >= 0 && number < int(std::size(patches))) || isEditable(number)) ? number : 15;
         active = held = true;
         noiseState = seed | 1;
-        // Instrument 16 is independent of region bank 16 (forte sax).
-        if (number >= 12 && number != 16) recording.start(number, e.midi, all);
+        // Sample banks 16/17 belong to the forte sax and violin. Use
+        // Velvet as a playable fallback if the upright bank is missing.
+        if (patch == 17) {
+            recording.start(18, e.midi, all);
+            if (!recording) patch = 2;
+        } else if (number >= 12 && number <= 15) {
+            recording.start(number, e.midi, all);
+        }
         if (recording) {
             // Break frequencies of the reed, bow, cello and air shelves.
             constexpr float edge[] = {1410, 2270, 860, 1960};
-            acousticFollow = 1 - std::exp(-tau * edge[patch - 12] / rate);
+            float shelf = patch == 17 ? 1250 : edge[patch - 12];
+            acousticFollow = 1 - std::exp(-tau * shelf / rate);
         }
-        const Patch &p = patches[patch];
+        const Patch &p = isEditable(patch) ? editable[patch-25] : patches[patch];
         decayBy = decay(p.decayTime, rate);
         transientBy = decay(p.transientTime, rate);
         clickBy = decay(.012f, rate);
@@ -189,6 +240,24 @@ struct Voice {
             return {body + sparkle, body + .67f * sparkle + .17f * sin(ph(6,1.005f))};
         }
         case 4: { // Soft tape chorus with slow pulse width motion.
+            if (part == RSDuet) {
+                // A bowed glass choir. A stable core keeps the chord clear in
+                // mono. The outer partials drift through each other in stereo.
+                const float width = .0017f + .0008f * swirl;
+                const float a = ph(0), b = ph(1, 1-width), c = ph(2, 1+width);
+                const float breath = (.12f + .22f * shade) * (1 - .25f * transient);
+                const float top = breath * (.48f + .28f * swirl) * roll(4);
+                const float octave = breath * roll(2);
+                const float third = (.074f + .14f * shade) * roll(3);
+                const float glint = .062f * shade * roll(6);
+                const float core = .44f * sin(a) + .12f * sin(2*a + .17f) * roll(2);
+                const float halo = glint * sin(ph(7, 6.002f));
+                const float left = .32f * sin(b) + octave * sin(ph(3, 1.997f))
+                    + third * sin(3*b) + top * sin(ph(5, 4.006f));
+                const float right = .32f * sin(c) + octave * sin(ph(4, 2.003f))
+                    + third * sin(3*c) + top * sin(ph(6, 3.994f));
+                return {core + left + halo, core + right - halo};
+            }
             float w = .39f + .14f * swirl;
             float a = .37f * pulse(ph(0), step, w) + .23f * sin(ph(1,.9987f));
             float b = .26f * sin(ph(2,2.0009f)) * roll(2);
@@ -255,21 +324,52 @@ struct Voice {
     }
 
     void render(float *l, float *r, int count, float rate, const SineTable& sin,
-                const RSControls& controls, float beat, bool stealing = false) {
-        const Patch &p = patches[patch];
+                const RSControls& controls, float beat, bool stealing = false,
+                const std::vector<Sample>& bank = {}) {
+        const float trim = part == RSChord ? controls.chords : part == RSDuet ? controls.duet : 1.f;
         float seconds = count / rate;
         float pitchFollow = 1 - std::exp(-seconds / .0024f);
-        float follow = 1 - std::exp(-seconds / .007f);
+        const bool ambient = part == RSDuet && patch == 4;
+        float follow = 1 - std::exp(-seconds / (ambient ? .165f : .007f));
         current.midi = lerp(current.midi, target.midi, pitchFollow);
         current.force = lerp(current.force, target.force, follow);
         current.slide = lerp(current.slide, target.slide, follow);
         current.gain = lerp(current.gain, target.gain, follow);
         current.pan = lerp(current.pan, target.pan, follow);
 
+        if (isDrum(patch)) {
+            // A drum has its own attack, pitch drop and decay. The lead's
+            // attack and vibrato controls must never smear the groove.
+            const float pan = .125f * (current.pan + 1);
+            const float level = trim * current.gain * .99f;
+            const Stereo aim{level * sin(.25f - pan), level * sin(pan)};
+            const float loss = held ? 1 : decay(stealing ? .00085f : .017f, rate);
+            Stereo delta{(aim.l - amp.l) / count, (aim.r - amp.r) / count};
+            peak *= .98f;
+            for (int i = 0; i < count; ++i) {
+                const Stereo x = drums.next(sin);
+                amp.l += delta.l;
+                amp.r += delta.r;
+                release *= loss;
+                l[i] += x.l * amp.l * release;
+                r[i] += x.r * amp.r * release;
+                peak = std::max(peak, std::abs(x.l * amp.l * release));
+            }
+            age += seconds;
+            if (release < 1e-4f || age > 1.4f) active = false;
+            return;
+        }
+        const Patch &p = isEditable(patch) ? editable[patch-25] : patches[patch];
         color.follow(follow, held);
         const RSColor& c = color.c;
         const bool layered = layers.prepare(c, patch, transient, held, seconds, count);
+        const bool ensemble = section.sounding() && section.prepare(held, rate, count, bank);
         const Articulation art(c);
+        const bool shaped = isEditable(patch) || shaper.active || shaper.target.filter ||
+                            shaper.target.depth > 0 || shaper.gain != 1 || shaper.pan != 0;
+        if (shaped)
+            shaper.prepare(sin,shaper.target.depth > 0 ? noise() : 0.f,rate,count,controls.bpm,
+                           transient,current.force,current.slide,c.aftertouch,age==0);
         float shade = clamp(.56f * current.slide + .22f * current.force
                           + .44f * controls.tone - .151f);
         float swirl = sin(driftPhase);
@@ -288,6 +388,10 @@ struct Voice {
         vibrato *= 1 - c.manual;
         float bend = vibrato + (patch == 4 ? .069f : .011f) * swirl;
         if (patch == 16) bend = vibrato;
+        if (ambient) bend = .014f * swirl;
+        // Let the recording's strings beat naturally. Manual expression
+        // remains in current.midi, independent of automatic pitch motion.
+        if (patch == 17) bend = 0;
         if (patch == 9) bend -= .39f * transient * transient;
         if (patch == 3) bend += .21f * velocity * click;
         if (patch == 5) bend += .14f * click;
@@ -298,19 +402,38 @@ struct Voice {
             float t = clamp((current.force - .24f) / .62f);
             if (color.active) t = clamp(t + .74f * c.mix * (c.energy - .5f));
             t += (1 - t) * .78f * c.aftertouch;
+            if (patch == 17) {
+                float weight = clamp(1.38f * (current.force - .28f) + .48f * velocity);
+                t = weight * (.26f + .74f * transient);
+            }
             recording.prepare(rate, age, step, target.midi, t, held);
         }
         float dynamic;
         if (current.touchLevel >= 0) {
             // Start directly at the requested level. Follow pressure on moves
             // through the same 7 ms smoothing and stereo ramp as other controls.
-            current.touchLevel = lerp(current.touchLevel, target.touchLevel, follow);
+            // A piano string keeps ringing while the player unloads the
+            // key. Keep the attack immediate and let the damper take over
+            // at lift, even if the last pressure reading is almost silent.
+            float weight = follow;
+            if (patch == 17 && target.touchLevel < current.touchLevel)
+                weight = held ? 1 - std::exp(-seconds / .145f) : 0;
+            if (patch == 18 && target.touchLevel < current.touchLevel)
+                weight = held ? 1 - std::exp(-seconds / .070f) : 0;
+            current.touchLevel = lerp(current.touchLevel, target.touchLevel, weight);
             dynamic = 1.14f * current.touchLevel;
+            if (patch == 18) {
+                // More usable travel at everyday playing pressure. Keep the
+                // quiet linear toe and full-pressure ceiling of the calibration.
+                float x = current.touchLevel;
+                dynamic *= 1 + .74f * (1-x) * x / (.09f + x);
+            }
         } else {
             dynamic = (.24f + .89f * current.force) * (.45f + .65f * velocity);
         }
         if (color.active) dynamic *= 1 + .78f * c.mix * (c.energy - .5f);
-        if (!recording && patch >= 12 && patch != 16) dynamic *= .38f;
+        const float fallback = !recording && patch >= 12 && patch < 16 ? .38f : 1.f;
+        dynamic *= fallback;
         float sustain = p.sustain;
         if (art.glow > 0 || art.depth > 0 || strokeGain != 1) {
             expressiveHold = true;
@@ -331,11 +454,24 @@ struct Voice {
         dynamic *= 1 + pulse * (.296f - .145f * pulse);
         float sweep = c.mix * c.motionPan;
         float positionPan = current.pan + .76f * (sweep - std::abs(sweep) * current.pan);
+        if (shaped) {
+            dynamic *= shaper.gain;
+            positionPan += shaper.pan - std::abs(shaper.pan) * positionPan;
+        }
         float pan = .125f * (1 + positionPan);
-        float volume = current.gain * p.trim * dynamic * 1.4142f;
+        float volume = trim * current.gain * p.trim * dynamic * 1.4142f;
         Stereo aim{volume * sin(.25f - pan), volume * sin(pan)};
         Stereo increment{(aim.l - amp.l) / count, (aim.r - amp.r) / count};
-        if (sourceFinished && !layered) {
+        Stereo sectionDelta;
+        if (ensemble) {
+            // The first physical click can arrive at the unchanged AppKit
+            // contact level. Give the new part its own soft dynamic curve.
+            float d = std::max(0.f,dynamic/fallback);
+            float gain = trim * current.gain * 1.4142f * (.30f*d + .70f*std::sqrt(d));
+            Stereo center{gain*sin(.25f-pan), gain*sin(pan)};
+            sectionDelta = (center + sectionAmp * -1.f) * (1.f/count);
+        } else sectionAmp = {};
+        if (sourceFinished && !layered && !ensemble) {
             // Retain just the touch identity for a later click on a spent
             // pluck. Its original dry signal has reached its normal endpoint.
             active = held;
@@ -358,6 +494,10 @@ struct Voice {
         if (patch == 9) cutoff *= .25f + 4.1f * (1 - transient) * transient + .58f * (1 - transient);
         if (patch == 0 || patch == 4) cutoff *= 1 + .20f * swirl;
         if (patch == 16) cutoff = p.cutoff * std::exp2(5.f * (controls.tone - .56f));
+        if (patch == 17) {
+            cutoff *= .83f + .68f * velocity * velocity;
+            cutoff = std::max(cutoff, (1650 + 2950 * velocity) * transient);
+        }
         // Give the darker analog patches more filter travel. The shared
         // high-frequency shoulder below still limits extreme combinations.
         if (c.aftertouch > 0 && (patch == 0 || patch == 4 || (patch >= 6 && patch <= 9)))
@@ -380,12 +520,20 @@ struct Voice {
         cutoff = std::min(cutoff, 4800.f) + excess / (1 + excess / 5800.f);
         Coeff tone(std::max(cutoff, hz * 1.34f), rate, damping);
         std::array<Coeff, 3> formant{tone,tone,tone};
-        if (patch >= 11 && patch != 16 && !recording) {
+        if (patch >= 11 && patch <= 15 && !recording) {
             formant[0] = Coeff(295 + 515 * shade, rate, .25f);
             formant[1] = Coeff(870 + 905 * shade, rate, .17f);
             formant[2] = Coeff(2350 + 500 * shade, rate, .12f);
         }
 
+        const bool keyboard = patch >= 26 && patch <= 29;
+        if (keyboard) {
+            keys.prepare(patch, sin, step, shade, current.force, current.slide, c.aftertouch, art.speed,
+                         velocity, transient, age, rate, driftPhase, shaper.knobs, count);
+        } else if (isEditable(patch)) {
+            coastal.prepare(patch, sin, shaper.knobs, step, rate, shade, c.aftertouch, art.speed,
+                            transient*velocity, age, driftPhase, count);
+        }
         float swell = std::max(0.f, controls.attack - .20f);
         float attackTime = p.attack * (.16f + 4.2f * controls.attack) + 1.55f * swell * swell;
         if (color.active) {
@@ -397,19 +545,27 @@ struct Voice {
         if (patch == 16) {
             undertow.prepare(c, art, sin, count, rate, hz, shade, transient, velocity,
                              swirl, driftPhase, age == 0);
+        } else if (patch == 18) {
+            silk.prepare(c, art, sin, count, rate, hz, shade, transient, velocity,
+                         swirl, driftPhase, age == 0);
         } else if (color.active) {
             color.prepare(art, hz, rate, p.trim, patch, transient, click, gate,
                           bool(recording), count, noiseState, age == 0);
         }
         // A new timbre on a held note fades in over the outgoing voice's
         // short release, even for slow swells and near-instant plucks.
+        if (ambient) attackTime = .47f;
         if (patchChange) attackTime = .023f;
         float attackStep = 1.f / std::max(32.f, attackTime * rate);
         float tailTime = p.tail * std::exp2((controls.release - .42f) * 4.3f);
         // Overlapping attacks of a dragged pluck belong to one finger.
         // Let go of the previous pitch without accumulating a stack of
         // full release tails. A genuine lift still gets the chosen decay.
-        if (restruck) tailTime = std::min(tailTime, .014f);
+        if (ambient) tailTime = .32f + .19f * controls.release;
+        // Keep the old harmony from muddying quick number-key changes
+        // even when the lead has a very long release.
+        if (part == RSChord) tailTime = std::min(tailTime, .17f);
+        if (restruck) tailTime = std::min(tailTime, patch == 17 || patch == 18 ? .069f : .014f);
         float releaseBy = held ? 1 : decay(stealing ? .00085f : tailTime, rate);
         // On an extremely short tap the note-on and note-off may arrive
         // together. Give the attack at least 15 ms before freezing its level.
@@ -427,18 +583,29 @@ struct Voice {
             if (!sourceFinished) {
                 Stereo x;
                 if (patch == 16) x = undertow.process(sin, step, noise());
+                else if (patch == 18) x = silk.process(sin, step, noise());
                 else {
-                    x = source(sin, shade, swirl, gate, formant);
+                    if (keyboard) x = keys.process(patch, sin, step, noise());
+                    else if (isEditable(patch)) x = coastal.process(patch, sin, step, noise());
+                    else x = source(sin, shade, swirl, gate, formant);
                     if (color.active) x = color.process(x, sin, step);
                 }
-                l[i] += lowL.process(x.l, tone) * env * amp.l;
-                r[i] += lowR.process(x.r, tone) * env * amp.r;
+                if (ensemble) env *= section.solo();
+                Stereo filtered = shaper.process({lowL.process(x.l, tone),lowR.process(x.r, tone)});
+                l[i] += filtered.l * env * amp.l;
+                r[i] += filtered.r * env * amp.r;
             }
             if (layered) {
                 Stereo y = layers.next(sin, patch, step, shade, swirl);
                 float envelope = attack * (2 - attack) * release * layerTrim;
                 l[i] += y.l * envelope * amp.l;
                 r[i] += y.r * envelope * amp.r;
+            }
+            if (ensemble) {
+                sectionAmp = sectionAmp + sectionDelta;
+                Stereo y = section.read(sin, shade);
+                l[i] += y.l * sectionAmp.l * release;
+                r[i] += y.r * sectionAmp.r * release;
             }
             if (attack >= 1) decayLevel *= decayBy;
             transient *= transientBy;
@@ -451,7 +618,8 @@ struct Voice {
         vibratoPhase = wrap(vibratoPhase + seconds * speed);
         if ((sustain < .0001f && decayLevel < .0001f && !(expressiveHold && held))
             || recording.finished()) sourceFinished = true;
-        if (release < 1e-4f || (sourceFinished && !layers.sounding() && !(held && current.touchLevel >= 0)))
+        if (release < 1e-4f || (sourceFinished && !layers.sounding() && !section.sounding()
+                               && !(held && current.touchLevel >= 0)))
             active = false;
     }
 };

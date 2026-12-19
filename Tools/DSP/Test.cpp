@@ -120,7 +120,7 @@ void sampler() {
     // Even full energy, bloom and modulation cannot lift a silent contact.
     rsPanic(s);
     rsTouchOn(s, 35, 16, 60, 1, 1, 1, 1, 0, 0);
-    rsColor(s, 35, {1,1,1,1,1,1,1,1,1,.7f,.5f,.4f,.3f,.2f,.2f,.1f,1,1,1,1,1,1,1,1,1,1,1});
+    rsColor(s, 35, {1,1,1,1,1,1,1,1,1,.7f,.5f,.4f,.3f,.2f,.2f,.1f,1,1,1,1,1,1,1,1,1,1,1,55,64});
     assert(render(s, rate/10).peak == 0);
     rsTouchMove(s, 35, 60, 1, 1, .5f);
     assert(render(s, rate/10).peak > .01f);
@@ -168,7 +168,7 @@ void stress() {
         for (int i=0; i<50000; ++i) {
             rsOn(s,offset+i, i%12, i%160, 1, 1, 1, .8f, 0);
             rsMove(s,offset+i,i%128,-1.0f, .4f);
-            rsColor(s,offset+i, {1,2,-1,1,1,1,1,1,.7f,1,1,.8f,1,1,.2f,1,1,1,1,2,2,2,-1,2,-2,2,2});
+            rsColor(s,offset+i, {1,2,-1,1,1,1,1,1,.7f,1,1,.8f,1,1,.2f,1,1,1,1,2,2,2,-1,2,-2,2,2,-1,155});
             rsOff(s,offset+i-40);
         }
     };
@@ -190,7 +190,7 @@ void stress() {
 
 // Time only rsRender (including queue drain), with 120 Hz note updates and
 // example prediction vectors. Does not include inference, Core Audio or UI.
-void benchmark(int size, bool color, bool direct = false) {
+void benchmark(int size, bool color, bool direct = false, bool editor = false) {
     using Clock = std::chrono::steady_clock;
     auto *s = rsCreate(rate);
     std::array<float, chunk> l, r;
@@ -209,14 +209,18 @@ void benchmark(int size, bool color, bool direct = false) {
                 for (int layer=0; layer<3; ++layer) {
                     int id = 3*finger + layer;
                     float note = midi + (layer == 2 ? 12 : 0);
-                    if (!t) rsOn(s,id,direct ? 16 : patches[layer],note,.75f,pressure,slide,.4f,0);
+                    if (!t && editor) {
+                        RSShape shape{.4f,.3f,.62f,.57f,2,.53f,.43f,.64f,1,0,.32f,.75f};
+                        rsSynthOn(s,id,25+id%9,note,.75f,pressure,slide,.4f,0,-1,shape,RSLead,false,{},0,0);
+                    } else if (!t) rsOn(s,id,direct ? 16 : patches[layer],note,.75f,pressure,slide,.4f,0);
                     else rsMove(s,id,note,pressure,slide);
                     if (color) rsColor(s,id,{.93f,pressure,slide,.3f,.35f,.72f,.3f,.52f,
                                              1,slide,.44f,pressure,.21f,.15f,.09f,.08f,
                                              std::min(1.f,t/(rate*1.5f)), slide, .8f,
                                              .5f + .5f*std::sin(phase*10), slide, pressure, slide,
                                              std::sin(phase*10), .5f*std::cos(phase*10), .25f*std::sin(phase*10),
-                                             .5f + .5f*std::sin(phase*2)});
+                                             .5f + .5f*std::sin(phase*2),
+                                             finger == 5 ? 57.f : 0.f, finger == 5 ? 66.f : 0.f});
                 }
             }
             nextUpdate += rate/120;
@@ -234,7 +238,7 @@ void benchmark(int size, bool color, bool direct = false) {
     double avg = total / ratios.size();
     double p95 = ratios[(ratios.size()*95 - 1) / 100];
     std::printf("30 voices %3d frames %s   avg %5.2f%%  p95 %5.2f%%  max %6.2f%%  "
-                "(avg %.1f us, p95 %.1f us)\n", size, direct ? "Undertow" : color ? "spectral" : "original",
+                "(avg %.1f us, p95 %.1f us)\n", size, editor ? "synth+LFO" : direct ? "Undertow" : color ? "spectral" : "original",
                 100*avg, 100*p95, 100*ratios.back(), 1e6*avg*size/rate, 1e6*p95*size/rate);
     rsDestroy(s);
 }
@@ -251,6 +255,7 @@ int main() {
         benchmark(n,false);
         benchmark(n,true);
         benchmark(n,true,true);
+        benchmark(n,true,false,true);
     }
     std::puts("Passed");
 }

@@ -9,6 +9,7 @@ class Legato {
     struct Head {
         const Sample *region[2]{};
         double position[2]{}, period[2]{};
+        float low = 0, low2 = 0, highpass = 0;
 
         void bind(int slot, const Sample& s) {
             region[slot] = &s;
@@ -31,6 +32,16 @@ class Legato {
             float x = region[0]->read(position[0], step * period[0]);
             if (!region[1]) return x;
             float y = region[1]->read(position[1], step * period[1]);
+            if (region[0]->patch == 18) {
+                // Separate takes don't have phase-matched fundamentals.
+                // Borrow the hammer and upper partials of the firm strike,
+                // keeping the complete soft string decay underneath.
+                low = lerp(low, y, highpass);
+                y -= low;
+                low2 = lerp(low2, y, highpass);
+                if (position[1] >= region[1]->end) region[1] = nullptr;
+                return x + mix * (y - low2);
+            }
             // The prepared violin pair needs a small lift near the center.
             return lerp(x, y, mix) * (region[0]->patch == 13 ? 1 + .5f*mix*(1-mix) : 1.f);
         }
@@ -91,6 +102,9 @@ public:
             current.bind(0, *s);
             if (patch == 12 || patch == 13) {
                 if (auto f = nearest(patch + 4, midi, all)) current.bind(1, *f);
+            } else if (patch == 18) {
+                auto attack = nearest(19, s->root, all);
+                if (attack && attack->root == s->root) current.bind(1, *attack);
             }
         }
     }
@@ -115,6 +129,9 @@ public:
 
     void prepare(float rate, float age, float step, float midi, float dynamics, bool held) {
         mix = dynamics;
+        if (current.region[0]->patch == 18 && current.region[1]) {
+            current.highpass = 1 - std::exp(-tau * std::max(510.f / rate, 1.8f * step));
+        }
         if (!pending || !held || remaining || age < .012f) return;
         previous = current;
         current = Head{};

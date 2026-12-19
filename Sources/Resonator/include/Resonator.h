@@ -9,11 +9,12 @@ extern "C" {
 
 typedef struct RSynth RSynth;
 
-// All controls are normalized 0...1 except delaySeconds (0.03...1.5).
+// All controls are normalized 0...1 except delaySeconds (0.03...1.5) and bpm.
 typedef struct RSControls {
     float master, tone, attack, release, vibrato;
     float reverb, delay, feedback, compression, drive;
     float delaySeconds;
+    float chords, duet, bpm;
 } RSControls;
 
 // Per-note predictions. Unless indicated, fields are 0...1. The partials are relative
@@ -34,6 +35,9 @@ typedef struct RSColor {
     // Continuous per-note pressure beyond the initial attack. Independent
     // of touch level, the slow pressure bloom and the two click stages.
     float aftertouch;
+    // Absolute MIDI notes selected by the hand. Both zero for a take
+    // recorded with the earlier unison pressure resonators.
+    float bowPitch, windPitch;
 } RSColor;
 
 // Fraction of available buffer time used by rsRender, e.g. .05 means 5%.
@@ -59,8 +63,9 @@ RSRenderStats rsRenderStats(RSynth *s);
 
 // Before the first render only. Copies count mono frames. Indices are absolute.
 // Supply pre-crossfaded [loopStart,loopEnd) sustain loops or zeroes for one-shot.
-// The closest root within sample banks 12...15 is selected on key down. Banks
-// 16 and 17 are higher-pressure sax and violin layers, separate from patch IDs.
+// The closest root within banks 12...15 and 18 is selected on key down.
+// Banks 16 and 17 are higher-pressure sax and violin layers. Banks 18
+// and 19 are the upright piano body and hammer, played with patch 17.
 bool rsAddSample(RSynth *s, int32_t patch, float rootMIDI, double sampleRate,
                  const float *mono, int32_t count, int32_t start,
                  int32_t loopStart, int32_t loopEnd);
@@ -71,7 +76,27 @@ bool rsAddSample(RSynth *s, int32_t patch, float rootMIDI, double sampleRate,
 // slide and gain are 0...1, pan is -1...1. Midi is absolute, including bend.
 // Patches: 0 Halo, 1 Prism, 2 Velvet, 3 Koto, 4 Drift, 5 Marimba, 6 Pulse,
 // 7 Nova, 8 Low Tide, 9 Ember, 10 Celeste, 11 Bloom, 12 Sax, 13 Violin,
-// 14 Cellos, 15 Flute, 16 Undertow (direct additive voice driven by rsColor).
+// 14 Cellos, 15 Flute, 16 Undertow (direct additive voice driven by rsColor),
+// 17 Upright, 18 Silk (modeled string, independent of sample bank 18).
+// 19...24 are unpitched drum and hand percussion strokes.
+// 25...33 are the nine editable synths. Pass their four normalized
+// controls at note onset for a single atomic strike. A shape edit on a
+// held voice glides from its current sound without restarting envelopes.
+typedef struct RSShape {
+    float a, b, c, d;
+    int32_t filter;
+    float cutoff, resonance, sweep;
+    int32_t wave, target;
+    float depth, beats;
+} RSShape;
+// Independent pre-effects returns for the keyboard chords and Duet.
+typedef enum RSPart { RSLead, RSChord, RSDuet } RSPart;
+void rsSynthOn(RSynth *s, int32_t id, int32_t patch, float midi, float velocity,
+               float pressure, float slide, float gain, float pan, float level,
+               RSShape shape, RSPart part, bool shaped, RSColor color, int32_t hand, float link);
+void rsShape(RSynth *s, int32_t id, RSShape shape);
+void rsPartOn(RSynth *s, int32_t id, int32_t patch, float midi, float velocity,
+              float pressure, float slide, float gain, float pan, RSPart part);
 void rsOn(RSynth *s, int32_t id, int32_t patch, float midi, float velocity,
           float pressure, float slide, float gain, float pan);
 void rsMove(RSynth *s, int32_t id, float midi, float pressure, float slide);

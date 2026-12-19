@@ -143,6 +143,10 @@ public:
         bool struck = patch == 2 || patch == 3 || patch == 5 || patch == 10;
         float amount = struck ? .43f - .31f * transient : .49f;
         if (sampled) amount = .36f - .13f * transient;
+        // Leave the felt hammer and inharmonic string beating intact.
+        if (patch == 17) amount = .20f - .16f * transient;
+        // Keep the engine's fingerprint through a pressure swell.
+        if (patch >= 25) amount *= patch == 26 ? .39f : .55f;
         amount += .12f * art.glow;
         replacement = amount * clamp(norm * 5);
 
