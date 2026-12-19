@@ -79,20 +79,22 @@ struct ArpSettings: Equatable, Codable {
     /// The OP-XY Agent's six patterns and secondary styles. Order, octave
     /// expansion and the outside-in walk are shared by the player and chart.
     func cycle(_ input: [Double], variation: Int = 0) -> [Note] {
+        // Visit every real contact before adding any octave copies. A
+        // split grip then keeps the upper finger's pitch and expression
+        // when the lower finger would transpose onto the same note.
         var seen = Set<Int>()
-        var notes = input.enumerated().compactMap { i, pitch -> Note? in
-            guard seen.insert(Int(pitch.rounded())).inserted else { return nil }
-            return Note(index: i, pitch: pitch)
-        }
-        if pattern != .played { notes.sort { $0.pitch < $1.pitch } }
         var run = [Note]()
         for octave in 0..<max(1, min(4, octaves)) {
-            for note in notes {
-                let pitch = note.pitch + Double(octave * 12)
-                if (0...127).contains(pitch) { run.append(Note(index: note.index, pitch: pitch)) }
+            for (index, base) in input.enumerated() {
+                let pitch = base + Double(octave * 12)
+                guard (0...127).contains(pitch), seen.insert(Int(pitch.rounded())).inserted else { continue }
+                run.append(Note(index: index, pitch: pitch))
             }
         }
         guard run.count > 1 else { return run }
+        // Wide grips interleave across octaves. Only As played follows
+        // the original press order.
+        if pattern != .played { run.sort { $0.pitch < $1.pitch } }
         switch pattern {
         case .up, .played: break
         case .down: run.reverse()
@@ -309,6 +311,9 @@ struct Arpeggiator {
             hit.arpeggiated = true
             hit.strikes = nil
             hit.phrase?.repeated = false
+            // The contact's strike is fixed at landing, but each new
+            // step is a fresh attack at the current calibrated pressure.
+            if let touch = hit.touch { hit.velocity = touch.velocity }
             side = (step.isMultiple(of: 2) ? -1 : 1) * unit(settings.spread)
             hit.layers = pannedParts()
             let input = hit.playbackInput

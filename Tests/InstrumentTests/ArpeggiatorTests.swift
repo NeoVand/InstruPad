@@ -41,6 +41,37 @@ final class ArpeggiatorTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(ArpSettings.self, from: JSONEncoder().encode(a)), a)
     }
 
+    func testWideGripInterleavesOctavesBeforePatternAndStyle() {
+        let grip = [64.0, 50, 57]
+        let rising = [50.0, 57, 62, 64, 69, 76]
+        var settings = ArpSettings(pattern: .up, octaves: 2)
+        func pitches() -> [Double] { settings.cycle(grip).map(\.pitch) }
+        XCTAssertEqual(pitches(), rising)
+        settings.pattern = .down
+        XCTAssertEqual(pitches(), Array(rising.reversed()))
+        settings.pattern = .bounce
+        XCTAssertEqual(pitches(), rising + [69, 64, 62, 57])
+        settings.pattern = .ends
+        XCTAssertEqual(pitches(), rising + Array(rising.reversed()))
+        settings.pattern = .played
+        XCTAssertEqual(pitches(), [64, 50, 57, 76, 62, 69])
+        settings.pattern = .up
+        settings.style = .converge
+        XCTAssertEqual(pitches(), [50, 76, 57, 69, 62, 64])
+    }
+
+    func testExplicitPitchWinsOctaveCollisionsWithoutRoundingTheBend() {
+        let grip = [50.125, 62.25]
+        let run = ArpSettings(pattern: .up, octaves: 3).cycle(grip)
+        XCTAssertEqual(run.map(\.pitch), [50.125, 62.25, 74.25, 86.25])
+        XCTAssertEqual(run.map(\.index), [0, 1, 1, 1])
+        let shuffle = ArpSettings(pattern: .random, octaves: 3).cycle(grip)
+        XCTAssertEqual(shuffle.sorted { $0.pitch < $1.pitch }, run)
+        let bounce = ArpSettings(pattern: .bounce, octaves: 2).cycle([50, 62])
+        XCTAssertEqual(bounce.map(\.pitch), [50, 62, 74, 62])
+        XCTAssertEqual(bounce.map(\.index), [0, 1, 1, 1])
+    }
+
     func testClockAndSwingAfterAnOffbeatAttack() throws {
         var player = Arpeggiator(), serial = 101
         var s = ArpSettings(enabled: true, gate: 0.5, swing: 0.6)
@@ -48,6 +79,7 @@ final class ArpeggiatorTests: XCTestCase {
         let attack = player.update(s, transport: clock, sources: triad, layers: parts, at: 10.1, serial: &serial)
         XCTAssertEqual(attack.map(\.kind), [.on])
         XCTAssertEqual(attack.first?.hit.pitch, 50)
+        XCTAssertEqual(attack.first?.hit.velocity, triad[0].velocity)
         XCTAssertEqual(try XCTUnwrap(player.deadline), 10.2, accuracy: 1e-6)
         let off = player.advance(at: 10.2001, serial: &serial)
         XCTAssertEqual(off.map(\.kind), [.off])
@@ -104,8 +136,17 @@ final class ArpeggiatorTests: XCTestCase {
         XCTAssertEqual(move.hit.id, first.id)
         XCTAssertEqual(move.hit.pressure, hand.active[3]?.pressure)
         XCTAssertNotNil(move.hit.neural)
+        XCTAssertEqual(move.hit.velocity, first.velocity)
         let third = try XCTUnwrap(player.advance(at: 0.25, serial: &serial).last?.hit)
+        XCTAssertEqual(third.velocity, move.hit.touch?.velocity)
+        XCTAssertGreaterThan(third.velocity, first.velocity)
+        finger.pressure = 0.56
+        let relax = try XCTUnwrap(press(0.28).first)
+        XCTAssertEqual(relax.kind, .move)
+        XCTAssertEqual(relax.hit.velocity, third.velocity)
         let fifth = try XCTUnwrap(player.advance(at: 0.5, serial: &serial).last?.hit)
+        XCTAssertEqual(fifth.velocity, relax.hit.touch?.velocity)
+        XCTAssertLessThan(fifth.velocity, third.velocity)
         XCTAssertLessThan(first.pitch, third.pitch)
         XCTAssertLessThan(third.pitch, fifth.pitch)
         for hit in [first, third, fifth] {
@@ -114,6 +155,35 @@ final class ArpeggiatorTests: XCTestCase {
         }
         XCTAssertEqual(player.stop().last?.hit.id, fifth.id)
         XCTAssertTrue(player.advance(at: 100, serial: &serial).isEmpty)
+    }
+
+    func testOctaveSplitFollowsTheUpperFingerOnItsOwnPitchAndOctave() throws {
+        var player = Arpeggiator(), serial = 101
+        var hand = HandEngine()
+        hand.config.splitOctaves = true
+        let low = PadFinger(id: 1, x: 0.04, y: 0.23, pressure: 0.45)
+        var high = PadFinger(id: 2, x: 0.04, y: 0.81, pressure: 0.84)
+        let settings = ArpSettings(enabled: true, source: .touch, pattern: .up, octaves: 2, swing: 0)
+        func press(_ t: Double) -> [BeatEvent] {
+            _ = hand.frame([low, high], at: t)
+            return player.update(settings, transport: tempo, sources: Array(hand.active.values),
+                                 layers: parts, at: t, serial: &serial)
+        }
+        let root = try XCTUnwrap(press(0).first?.hit)
+        XCTAssertEqual(player.score, [50, 62, 74])
+        XCTAssertEqual(root.upperRow, false)
+        let upper = try XCTUnwrap(player.advance(at: 0.25, serial: &serial).last?.hit)
+        XCTAssertEqual(upper.pitch, 62)
+        XCTAssertEqual(upper.upperRow, true)
+        XCTAssertEqual(upper.touch, hand.active[high.id]?.touch)
+        high.pressure = 0.60
+        let move = try XCTUnwrap(press(0.28).first)
+        XCTAssertEqual(move.hit.id, upper.id)
+        XCTAssertEqual(move.hit.pressure, high.pressure)
+        let copy = try XCTUnwrap(player.advance(at: 0.5, serial: &serial).last?.hit)
+        XCTAssertEqual(copy.pitch, 74)
+        XCTAssertEqual(copy.touch, hand.active[high.id]?.touch)
+        XCTAssertLessThan(copy.velocity, upper.velocity)
     }
 
     func testAllInputsAsPlayedRespectsChronologyAcrossIndependentIDPools() {
