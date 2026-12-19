@@ -34,7 +34,7 @@ struct MIDIScore {
     let chords, duet: Double
 
     private struct Gate {
-        let start: Int
+        let order, start: Int
         let hit: Hit
         let velocity: Double
         var moves: [MIDIMove] = []
@@ -45,7 +45,7 @@ struct MIDIScore {
     /// can still find its individual scale steps from the move history.
     func notes() -> [MIDINote] {
         let limit = beats * MIDIWriter.ppq
-        var result = [MIDINote]()
+        var result = [MIDINote?]()
         for take in takes {
             var gates = [Int: Gate]()
             func finish(_ id: Int, at tick: Int) {
@@ -55,8 +55,8 @@ struct MIDIScore {
                 // tick as the release. Never bend a reassigned channel.
                 var moves = gate.moves
                 while let last = moves.last, last.tick >= end { moves.removeLast() }
-                result.append(MIDINote(start: gate.start, end: end, hit: gate.hit, velocity: gate.velocity,
-                                       moves: moves, take: take.index))
+                result[gate.order] = MIDINote(start: gate.start, end: end, hit: gate.hit,
+                                              velocity: gate.velocity, moves: moves, take: take.index)
             }
             for event in take.events {
                 if Task.isCancelled { return [] }
@@ -75,13 +75,16 @@ struct MIDIScore {
                         hit.playbackInput == .chords ? chords * (hit.chordLevel ?? 1) : 1
                     let gain = take.level * mix
                     guard gain > 0 else { continue }
-                    gates[hit.id] = Gate(start: tick, hit: hit, velocity: unit(hit.velocity * gain))
+                    // Preserve simultaneous attack order for the zone allocator
+                    // even when the last note of a chord is released first.
+                    gates[hit.id] = Gate(order: result.count, start: tick, hit: hit, velocity: unit(hit.velocity * gain))
+                    result.append(nil)
                 } else if hit.flowPart != .rhythm {
                     gates[hit.id]?.moves.append(MIDIMove(tick: tick, hit: hit))
                 }
             }
             for id in gates.keys.sorted() { finish(id, at: limit) }
         }
-        return result.sorted { $0.start < $1.start }
+        return result.compactMap { $0 }.sorted { $0.start < $1.start }
     }
 }
