@@ -1,0 +1,89 @@
+import SwiftUI
+import XCTest
+
+@testable import Instrument
+
+@MainActor final class TakeMixerPreviewTests: XCTestCase {
+    func testSummaryDistinguishesThePlayerFromTheDrummer() {
+        let drum = Hit(id: 1, pitch: 36, velocity: 0.54, pressure: 0.5, slide: 0.4, x: 0.4,
+                       layers: [Layer(Drum.kick.rawValue, 0.6)], input: .chords, flowPart: .rhythm)
+        let hit = Hit(id: 2, pitch: 69, velocity: 0.72, pressure: 0.6, slide: 0.5, x: 0.6,
+                      layers: [Layer(17, 0, on: false), Layer(13, 0.7)], input: .pad)
+        let beat = [BeatEvent(beat: 0, kind: .on, hit: drum), BeatEvent(beat: 0.5, kind: .off, hit: drum)]
+        let drums = TakeSummary(beat, beats: 4)
+        XCTAssertNil(drums.lead)
+        XCTAssertEqual(drums.role, "Duet rhythm")
+        XCTAssertTrue(drums.notes.isEmpty)
+        XCTAssertFalse(drums.backing.isEmpty)
+        let mixed = TakeSummary(beat + [BeatEvent(beat: 1, kind: .on, hit: hit),
+                                        BeatEvent(beat: 3, kind: .off, hit: hit)], beats: 4)
+        XCTAssertTrue(mixed.hasDuet)
+        XCTAssertEqual(mixed.role, "Touch + Duet")
+        XCTAssertEqual(mixed.title(PlaybackSound()), "Solo Violin")
+        XCTAssertTrue(mixed.notes.boundingRect.minX > mixed.backing.boundingRect.maxX)
+        var selected = PlaybackSound()
+        selected.change(from: .silk, to: .seaGlass, replacing: [0, 1, 2])
+        XCTAssertEqual(mixed.title(selected), "Sea Glass")
+        XCTAssertEqual(drums.title(selected), "Duet rhythm")
+    }
+
+    /// PAD_PANEL_PREVIEW=1 swift test --filter TakeMixerPreviewTests
+    func testTakeMixerPreviews() throws {
+        guard ProcessInfo.processInfo.environment["PAD_PANEL_PREVIEW"] == "1" else { return }
+        _ = NSApplication.shared
+        let name = "TakeMixerPreviewTests." + UUID().uuidString
+        let prefs = try XCTUnwrap(UserDefaults(suiteName: name))
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        defer {
+            prefs.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: home)
+        }
+        let s = Studio(preferences: prefs, loopFile: home.appendingPathComponent("current.loop"))
+        s.loop.onSave = {}
+        defer { s.panic() }
+
+        // A real touch, chord and drum performance, split along its three parts.
+        let score = EnsembleStudy.score(voice: .drums, style: .sway, mix: 0.8, chords: true)
+        let lead = score.filter { $0.hit.flowPart == nil && $0.hit.input == .pad }
+        let chords = score.filter { $0.hit.flowPart == nil && $0.hit.input == .chords }
+        let rhythm = score.filter { $0.hit.flowPart != nil }
+        XCTAssertFalse(lead.isEmpty || chords.isEmpty || rhythm.isEmpty)
+        s.keymap = Keymap(root: 4, scale: .minor)
+        s.loop.bars = 8
+        s.loop.load([lead, chords, rhythm], persist: false)
+        s.loop.setTakeScene(try XCTUnwrap(SynthBank.scenes.first { $0.name == "Moon Pool" }), at: 0)
+        s.loop.setTakeMix(TakeMix(level: 0.84, solo: true, pinned: true), at: 0)
+        s.loop.setTakeMix(TakeMix(level: 0.63, solo: true), at: 1)
+        s.loop.setTakeMix(TakeMix(level: 0.51, muted: true), at: 2)
+        s.loop.play(at: ProcessInfo.processInfo.systemUptime - 6.5)
+        s.loop.pause()
+        try capture(s, name: "takes", maxHeight: 300)
+
+        var named = Scene.silk
+        named.name = "Morning Light Across the Pacific"
+        s.favorites = [named]
+        s.loop.load([score, chords, lead, rhythm, score, lead, chords], persist: false)
+        s.loop.setTakeScene(named, at: 0)
+        try capture(s, name: "takes-long", maxHeight: 450)
+    }
+
+    private func capture(_ s: Studio, name: String, maxHeight: CGFloat) throws {
+        let view = NSHostingView(rootView: TakeMixer(s: s).environment(s.lights).environment(ParameterFeedback()))
+        let rect = CGRect(origin: .zero, size: view.fittingSize).integral
+        XCTAssertEqual(rect.width, 490, accuracy: 1)
+        XCTAssertLessThanOrEqual(rect.height, maxHeight)
+        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        view.sizingOptions = []
+        window.contentView = view
+        view.frame = rect
+        view.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.14))
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: rect))
+        view.cacheDisplay(in: rect, to: bitmap)
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        try png.write(to: URL(fileURLWithPath: ".build/panel-\(name).png"), options: .atomic)
+    }
+}
