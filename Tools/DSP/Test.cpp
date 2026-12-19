@@ -247,7 +247,14 @@ void stress() {
 
 // Time only rsRender (including queue drain), with 120 Hz note updates and
 // example prediction vectors. Does not include inference, Core Audio or UI.
-void benchmark(int size, bool color, bool direct = false, bool editor = false) {
+enum class Workload { Original, Spectral, Undertow, Note, Grid };
+void benchmark(int size, Workload workload) {
+    const bool color = workload != Workload::Original;
+    const bool direct = workload == Workload::Undertow;
+    const bool grid = workload == Workload::Grid;
+    const bool editor = grid || workload == Workload::Note;
+    const char* label = grid ? "synth+Grid" : editor ? "synth+LFO" : direct ? "Undertow" :
+                        color ? "spectral" : "original";
     using Clock = std::chrono::steady_clock;
     auto *s = rsCreate(rate);
     std::array<float, chunk> l, r;
@@ -255,8 +262,15 @@ void benchmark(int size, bool color, bool direct = false, bool editor = false) {
     double total = 0;
     constexpr int pitches[] = {38,45,49,52,57,62,66,69,74,78};
     constexpr int patches[] = {2,0,10};
-    int nextUpdate = 0;
+    int nextUpdate = 0, nextClock = 0;
     for (int t=0; t<rate*8; t+=size) {
+        // Worst case for clock traffic: a phase correction for every
+        // MIDI tick. Dotted and triplet waves also cross one-bar wraps.
+        if (grid && t >= nextClock) {
+            constexpr int quarter = rate * 60 / 96;
+            rsGrid(s, (t % (4*quarter)) / double(quarter));
+            nextClock += quarter / 24;
+        }
         if (t >= nextUpdate) {
             for (int finger=0; finger<10; ++finger) {
                 float phase = .75f*finger + 3.1f*t/rate;
@@ -268,6 +282,12 @@ void benchmark(int size, bool color, bool direct = false, bool editor = false) {
                     float note = midi + (layer == 2 ? 12 : 0);
                     if (!t && editor) {
                         RSShape shape{.4f,.3f,.62f,.57f,2,.53f,.43f,.64f,1,0,.32f,.75f,0};
+                        if (grid) {
+                            shape.grid = 1;
+                            shape.wave = layer == 0 ? 4 : layer == 1 ? 5 : 1;
+                            shape.target = layer == 0 ? 3 : layer == 1 ? 1 : 0;
+                            shape.beats = layer == 0 ? 1.f / 3.f : layer == 1 ? .75f : 4.f;
+                        }
                         rsSynthOn(s,id,25+id%9,note,.75f,pressure,slide,.4f,0,-1,shape,RSLead,false,{},0,0);
                     } else if (!t) rsOn(s,id,direct ? 16 : patches[layer],note,.75f,pressure,slide,.4f,0);
                     else rsMove(s,id,note,pressure,slide);
@@ -299,7 +319,7 @@ void benchmark(int size, bool color, bool direct = false, bool editor = false) {
     double avg = total / ratios.size();
     double p95 = ratios[(ratios.size()*95 - 1) / 100];
     std::printf("30 voices %3d frames %s   avg %5.2f%%  p95 %5.2f%%  max %6.2f%%  "
-                "(avg %.1f us, p95 %.1f us, onset %.1f us, worst at %.3fs, %lld over deadline)\n", size, editor ? "synth+LFO" : direct ? "Undertow" : color ? "spectral" : "original",
+                "(avg %.1f us, p95 %.1f us, onset %.1f us, worst at %.3fs, %lld over deadline)\n", size, label,
                 100*avg, 100*p95, 100*ratios.back(), 1e6*avg*size/rate, 1e6*p95*size/rate,
                 1e6*first*size/rate, worstAt, static_cast<long long>(misses));
     rsDestroy(s);
@@ -315,10 +335,9 @@ int main() {
     gridClock();
     stress();
     for (int n : {64,128}) {
-        benchmark(n,false);
-        benchmark(n,true);
-        benchmark(n,true,true);
-        benchmark(n,true,false,true);
+        for (auto workload : {Workload::Original, Workload::Spectral, Workload::Undertow,
+                              Workload::Note, Workload::Grid})
+            benchmark(n, workload);
     }
     std::puts("Passed");
 }
