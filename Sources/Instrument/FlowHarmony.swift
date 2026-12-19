@@ -158,7 +158,14 @@ struct FlowHarmony {
     ) -> Int? {
         guard !harmony.isEmpty else { return nil }
         let solo = answering && style == .answer
-        let start = solo ? (reply.last ?? lead) : (lastLine ?? lead - 9)
+        // In a split octave the player's last pitch can be beyond the
+        // partner's whole range. Answer the same pitch class within reach.
+        var anchor = lead
+        if solo {
+            while anchor > 86 { anchor -= 12 }
+            while anchor < 44 { anchor += 12 }
+        }
+        let start = solo ? (reply.last ?? anchor) : (lastLine ?? lead - 9)
         let target =
             solo
             ? min(79, max(53, start + (final ? -2 : direction * 2)))

@@ -104,6 +104,25 @@ struct LiveControls {
             return controls
         }
 
+        static var bassOrReply: Self {
+            let bass = toggle("Bass", \.flow.bass)
+            let reply = options("Reply", \.flow.response)
+            return Self(name: "Bass", allowsRepeat: false) { s in
+                s.flow.canShapeReply ? reply.read(s) : bass.read(s)
+            } adjust: { s, delta in
+                if s.flow.canShapeReply { reply.adjust(s, delta) } else { bass.adjust(s, delta) }
+            } macroTitle: { $0.flow.canShapeReply ? "Reply" : "Bass" }
+        }
+
+        static var swing: Self {
+            let dial = dial("Swing", \.arp.swing)
+            return Self(name: "Swing") { s in
+                s.arp.rate.triplet ? ("Triplets", 0) : dial.read(s)
+            } adjust: { s, delta in
+                if !s.arp.rate.triplet { dial.adjust(s, delta) }
+            }
+        }
+
         static func octave(_ i: Int) -> Self {
             Self(name: "Octave \(["A", "B", "C"][i])") { s in
                 let value = s.scene.layers[i].octave
@@ -128,9 +147,7 @@ struct LiveControls {
             Parameter(name: "Tempo") { ("\($0.performanceTempo) BPM", Double($0.performanceTempo - 40) / 160) }
                 adjust: { $0.tempo($0.performanceTempo + $1) },
             .options("Partner", \.flow.voice), .options("Style", \.flow.style),
-            .toggle("Bass", \.flow.bass) {
-                $0.flow.style == .answer && !$0.flow.voice.isRhythm && $0.flow.voice != .ambient ? "Answer" : nil
-            },
+            .bassOrReply,
             .toggle("Follow", \.flow.follow) { $0.loop.playing ? "Loop" : ($0.flow.latch ? "Latched" : nil) },
             .toggle("After lift", \.flow.tails) { $0.flow.latch ? "Latched" : nil },
         ]),
@@ -162,7 +179,7 @@ struct LiveControls {
             .toggle("Harmony", \.arp.harmonize) { $0.arp.source.includesPad ? nil : "Touch only" },
             Parameter(name: "Octaves") { (String($0.arp.octaves), Double($0.arp.octaves - 1) / 3) }
                 adjust: { $0.arp.octaves = min(4, max(1, $0.arp.octaves + $1)) },
-            .dial("Gate", \.arp.gate, 0.08...1), .dial("Swing", \.arp.swing),
+            .dial("Gate", \.arp.gate, 0.08...1), .swing,
             .dial("Spread", \.arp.spread), .dial("Glide", \.arp.glide),
         ]),
         (.layerA, Parameter.layer(0)), (.layerB, Parameter.layer(1)), (.layerC, Parameter.layer(2)),

@@ -31,6 +31,10 @@ final class VisualInspectionTests: XCTestCase {
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_SPLIT"] == "1" { s.splitOctaves = true }
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_DUET"] == "1" { s.toggleDuet() }
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_PARTNER"] == "1" { s.flow.voice = .chamber }
+        if let value = ProcessInfo.processInfo.environment["PAD_PREVIEW_REPLY"], let mode = FlowResponse(rawValue: value) {
+            s.flow = FlowSettings(enabled: true, style: .answer, voice: .orbit, response: mode)
+            s.showingDuet = true
+        }
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_LATCH"] == "1" { s.toggleLatch() }
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_LIVE"] == "1" {
             s.live.active = true

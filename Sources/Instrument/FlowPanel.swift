@@ -151,8 +151,26 @@ struct FlowPanel: View {
         let hint = rhythm ? "Include the low drum" : s.flow.voice == .ambient
             ? "Include a low voice in the pad" : "Add bass under held notes. Chord keys take its place."
         return HStack(spacing: 4) {
-            switchKey(low, "speaker.wave.1.fill", $s.flow.bass, hint)
-                .disabled(s.flow.style == .answer && s.flow.voice != .ambient && !rhythm)
+            if s.flow.canShapeReply {
+                let response = s.flow.response
+                PanelPicker(name: "How to answer", value: response.rawValue) {
+                    HStack(spacing: 5) {
+                        Image(systemName: response.symbol).foregroundStyle(Color.moss)
+                        Text(response.rawValue)
+                        Image(systemName: "chevron.down").font(.system(size: 9))
+                    }.font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 7).frame(height: 23)
+                        .background(Color.moss.opacity(0.07), in: Capsule())
+                } choices: {
+                    ForEach(FlowResponse.allCases, id: \.self) { mode in
+                        ChoiceRow(mode.rawValue, mode.hint, selected: response == mode, symbol: mode.symbol) {
+                            s.flow.response = mode
+                        }
+                    }
+                }.help(response.hint + ". Turn on After lift or Latch to play a reply.")
+            } else {
+                switchKey(low, "speaker.wave.1.fill", $s.flow.bass, hint)
+            }
             Spacer(minLength: 0)
             if s.flow.latch {
                 HStack(spacing: 5) {
@@ -261,7 +279,8 @@ private struct FlowScore: View {
             VStack(spacing: 4) {
                 HStack(spacing: 10) {
                     legend("You", .moss, recent.last { $0.part == nil }?.label)
-                    legend("Duet", duet?.tint ?? voice.light, duetLabel(duet, recent), drum: duet?.drum != nil)
+                    legend(s.flow.shapesReply ? s.flow.response.rawValue : "Duet",
+                           duet?.tint ?? voice.light, duetLabel(duet, recent), drum: duet?.drum != nil)
                     Spacer(minLength: 0)
                     if s.flow.latch && s.flow.enabled {
                         Text(latched ? "Latched" : "Armed").foregroundStyle(Color.moss)
@@ -286,7 +305,7 @@ private struct FlowScore: View {
                         VStack(spacing: 3) {
                             Text(s.flow.enabled ? instruction : "Press 8 to play with Duet")
                                 .foregroundStyle(Color.pearl).font(.system(size: 14, weight: .medium))
-                            Text(voice.hint(for: s.flow.style)).foregroundStyle(Color(hex: 0x9eb8cc))
+                            Text(s.flow.shapesReply ? s.flow.response.hint : voice.hint(for: s.flow.style)).foregroundStyle(Color(hex: 0x9eb8cc))
                                 .font(.system(size: 12))
                         }.lineLimit(1).minimumScaleFactor(0.8)
                     }
@@ -300,22 +319,29 @@ private struct FlowScore: View {
     ) -> some View {
         let rhythm = s.flow.voice.isRhythm
         let steps = rhythm && s.flow.style != .sway ? 4 : s.flow.style.division
+        let preview = s.flow.shapesReply && !idle
         return Canvas { ctx, size in
             let w = Double(size.width)
             let h = Double(size.height)
             let phase = meter.beat + (now - meter.time) * meter.bpm / 60
             let shift = idle || reduceMotion ? 0.0 : phase - floor(phase)
-            for i in -steps...(4 * steps) {
-                let x = 5 + (w - 10) * (1 - (Double(i) / Double(steps) + shift) / 4)
+            // Keep the present fixed between four played beats and a
+            // two-and-a-half beat look ahead. A new touch can erase this
+            // pencilled-in answer without sounding or recording a note.
+            let perBeat = (w - 10) / (preview ? 6.5 : 4)
+            let playhead = 5 + 4 * perBeat
+            let first = preview ? -3 * steps : -steps
+            for i in first...(4 * steps) {
+                let x = playhead - perBeat * (Double(i) / Double(steps) + shift)
                 let major = i.isMultiple(of: steps)
                 let line = CGRect(x: x, y: 1, width: 1, height: h - 2)
                 ctx.fill(Path(line), with: .color(Color.moss.opacity(major ? 0.18 : 0.055)))
             }
             guard !idle else { return }
-            let notes = recent.compactMap { $0.drum == nil ? $0.pitch : nil }
+            let notes = recent.compactMap { $0.drum == nil ? $0.pitch : nil } + meter.upcoming.map { Double($0.pitch) }
             let low = min(notes.min() ?? 45, 48)
             let range = max(24, (notes.max() ?? 72) - low)
-            let kit = rhythm || notes.count < recent.count
+            let kit = rhythm || recent.contains { $0.drum != nil }
             let track = kit ? min(10, h * 0.17) : 0
             if kit {
                 for row in 0..<3 {
@@ -324,9 +350,30 @@ private struct FlowScore: View {
                              with: .color(.drumLight.opacity(0.17)))
                 }
             }
+            if preview {
+                let ink = Color.sunlight
+                let area = CGRect(x: playhead, y: 0, width: w - playhead, height: h)
+                ctx.fill(Path(area), with: .linearGradient(
+                    Gradient(colors: [ink.opacity(0.065), .clear]),
+                    startPoint: CGPoint(x: playhead, y: 0), endPoint: CGPoint(x: w, y: 0)))
+                ctx.fill(Path(CGRect(x: playhead, y: 0, width: 1.0, height: h)), with: .color(.pearl.opacity(0.6)))
+                var line = Path()
+                for note in meter.upcoming where note.beat >= phase {
+                    let x = playhead + (note.beat - phase) * perBeat
+                    let y = 5 + unit(1 - (Double(note.pitch) - low) / range) * (h - 10 - 3 * track)
+                    let point = CGPoint(x: x, y: y)
+                    if line.isEmpty { line.move(to: point) } else { line.addLine(to: point) }
+                    let radius = 1.5 + note.strength * 1.4
+                    let dot = CGRect(x: x - radius, y: y - radius, width: 2 * radius, height: 2 * radius)
+                    ctx.stroke(Path(ellipseIn: dot), with: .color(ink.opacity(0.94)), lineWidth: 1.2)
+                    let gate = CGRect(x: x + radius, y: y - 0.85, width: max(1, note.gate * perBeat - radius), height: 1.7)
+                    ctx.fill(Path(roundedRect: gate, cornerRadius: 1), with: .color(ink.opacity(0.39)))
+                }
+                ctx.stroke(line, with: .color(ink.opacity(0.35)), style: .init(lineWidth: 1, dash: [2, 3]))
+            }
             for mark in recent {
                 let progress = unit(1 - (now - mark.time) / span)
-                let x = 5 + progress * (w - 10)
+                let x = 5 + progress * (playhead - 5)
                 let tint = mark.tint
                 ctx.opacity = min(1, progress * 3)
                 if let drum = mark.drum {
@@ -374,6 +421,10 @@ private struct FlowScore: View {
 
     private var instruction: String {
         if s.flow.mix == 0 || s.flow.fill == 0 { return "Raise Fill and Duet mix to hear the second part" }
+        if s.flow.shapesReply { return "Play three notes, then lift. Keep a chord down if you like." }
+        if s.flow.canShapeReply && s.flow.response != .natural {
+            return "Turn on After lift or Latch for a reply"
+        }
         if s.flow.latch { return "Tap to start. Turn Latch off to finish." }
         if s.flow.style == .answer { return "Play three notes, then pause" }
         if s.flow.voice.isRhythm { return "Tap a steady pulse, then play over it" }

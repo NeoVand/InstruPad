@@ -102,7 +102,7 @@ enum Lesson: String, CaseIterable {
             ]
         case .duet:
             return [
-                ("8", "Turn Duet on. Tap four steady notes and leave a space. Listen for the reply."),
+                ("8", "Turn Duet on. Try Orbit with Answer. Change Free to Mirror, tap H J K L, then lift and listen."),
                 ("0   9", "Cycle partners with 0 and styles with 9. Try Drums with Sway for a lilting triplet rhythm."),
                 ("Latch", "Use the key below Esc to keep the beat through pauses. Tap 1–7 to steer the harmony. Press 8 to stop."),
             ]

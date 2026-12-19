@@ -127,6 +127,7 @@ struct FlowSettings: Equatable, Codable {
     var tails = true
     var bass = true
     var latch = false
+    var response = FlowResponse.natural
 
     var followsTaps: Bool { follow && !latch }
 }
@@ -144,7 +145,8 @@ extension FlowSettings {
             follow: try values.decode(Bool.self, forKey: .follow),
             tails: try values.decode(Bool.self, forKey: .tails),
             bass: try values.decode(Bool.self, forKey: .bass),
-            latch: try values.decodeIfPresent(Bool.self, forKey: .latch) ?? false)
+            latch: try values.decodeIfPresent(Bool.self, forKey: .latch) ?? false,
+            response: try values.decodeIfPresent(FlowResponse.self, forKey: .response) ?? .natural)
     }
 }
 
@@ -165,6 +167,7 @@ struct FlowMeter {
     var running = false
     var latchedChord: [Int] = []
     var sustained: [Int] = []
+    var upcoming: [FlowMotif.Note] = []
 }
 
 /// Estimate the next occupied slot from recent rhythms, including alternating
@@ -224,6 +227,7 @@ struct FlowEngine {
     private var rhythm = FlowRhythm()
     private var music = FlowHarmony()
     private var dynamics = FlowDynamics()
+    private var motif = FlowMotif()
     private var map = Keymap()
     private var voices = [Voice]()
     private var held = [Int]()
@@ -260,7 +264,8 @@ struct FlowEngine {
         FlowMeter(
             bpm: bpm, confidence: pulse.confidence, beat: beat(at: time), time: time, running: running,
             latchedChord: settings.latch ? chord : [],
-            sustained: settings.voice == .ambient ? voices.map { Int($0.hit.pitch) } : [])
+            sustained: settings.voice == .ambient ? voices.map { Int($0.hit.pitch) } : [],
+            upcoming: motif.plan)
     }
 
     private func beat(at time: Double) -> Double {
@@ -289,7 +294,7 @@ struct FlowEngine {
     /// bends the local tempo slightly, so refine the estimate twice.
     func delay(at time: Double) -> Double? {
         guard running else { return nil }
-        var deadline = scheduled(nextStep)
+        var deadline = min(scheduled(nextStep), motif.next ?? .infinity)
         for voice in voices { deadline = min(deadline, voice.end) }
         if let lifted { deadline = min(deadline, lifted + tailBeats) }
         var target = time
@@ -311,6 +316,7 @@ struct FlowEngine {
         resumeUntil = -.infinity
         running = false
         opening = nil
+        motif = FlowMotif()
         lifted = nil
         leadID = nil
         held.removeAll()
@@ -340,6 +346,10 @@ struct FlowEngine {
         if !new.enabled || restart || new.fill <= 0 || new.mix <= 0 {
             return stop()
         }
+        let changedReply = old.response != new.response || old.shapesReply != new.shapesReply
+        if changedReply || old.style != new.style || old.voice != new.voice {
+            motif = FlowMotif()
+        }
         if old.latch != new.latch {
             resumeUntil = -.infinity
             if !new.latch && held.isEmpty { return stop() }
@@ -364,7 +374,17 @@ struct FlowEngine {
             let low = hit.flowPart == .bass || (hit.flowPart == .bed && hit.pitch < 48)
                 || (hit.flowPart == .rhythm && [19, 22].contains(hit.layers.first?.patch ?? 0))
             return (low && !new.bass) || old.style != new.style || old.voice != new.voice
+                || (changedReply && hit.flowPart == .reply)
         }
+    }
+
+    private mutating func answerMelody(at time: Double, occupied: [Int]) {
+        guard settings.shapesReply, motif.listening else { return }
+        let at = beat(at: time)
+        var guide = music
+        guide.harmonize(map, beat: at, held: occupied, chord: chord)
+        motif.answer(at: at, bpm: bpm, settings: settings, map: map, harmony: guide.harmony,
+                     occupied: occupied + voices.map { Int($0.hit.pitch) })
     }
 
     /// The lead goes to the synth before this method runs. A contact stream,
@@ -374,6 +394,7 @@ struct FlowEngine {
         let human = inputs.filter { $0.flowPart == nil }
         guard !human.isEmpty else {
             if running && lifted == nil {
+                answerMelody(at: time, occupied: [])
                 leadID = nil
                 held = []
                 fingers.removeAll(keepingCapacity: true)
@@ -413,10 +434,26 @@ struct FlowEngine {
         held = human.map { Int($0.pitch.rounded()) }.sorted()
         fingers.removeAll(keepingCapacity: true)
         for hit in human { fingers.insert(hit.id) }
+        if settings.shapesReply, !first {
+            if oldChord != chord && !chord.isEmpty && motif.answering(at: beat(at: time)) {
+                motif = FlowMotif()
+                events += release { $0.flowPart == .reply }
+            }
+            // A number key can remain held under the entire exchange.
+            // Its top voice must never become part of the melody.
+            if melody.isEmpty {
+                answerMelody(at: time, occupied: held)
+            } else if motif.answering(at: beat(at: time)) {
+                events += release { $0.flowPart == .reply }
+            }
+        }
         if settings.latch && !first && oldChord == chord {
             // Let every lead note sound immediately. Only explicit chord
             // changes redirect the phrase. The voicer still checks the
             // real hand for collisions when choosing the next note.
+            if settings.shapesReply, !melody.isEmpty {
+                motif.hear(primary, at: beat(at: time), repeatAttack: repeatAttack, map: map)
+            }
             express(primary, at: time)
             return events
         }
@@ -440,6 +477,9 @@ struct FlowEngine {
             nextStep = Int(floor(beat(at: time) * division)) + 1
         } else if newStrike && settings.followsTaps && transport.anchor == nil {
             pulse.strike(at: time, bpm: transport.bpm)
+        }
+        if settings.shapesReply, !melody.isEmpty {
+            motif.hear(primary, at: beat(at: time), repeatAttack: repeatAttack, map: map)
         }
         if newStrike {
             let onset = beat(at: time)
@@ -529,11 +569,13 @@ struct FlowEngine {
         let step = Int(floor((position + 0.0001) * division))
         let grid = step >= nextStep && position + 0.0001 >= scheduled(step)
         if grid { nextStep = step + 1 }
-        guard first || (grid && opening == nil) else { return events }
-        let beat = Double(step) / division
+        let planned = motif.take(at: position, bpm: bpm)
+        if planned == nil && (motif.answering(at: position) || (motif.hasPhrase && !settings.latch)) { return events }
+        guard planned != nil || first || (grid && opening == nil) else { return events }
+        let beat = planned?.beat ?? Double(step) / division
         // A stalled device never replays a backlog of attacks.
-        guard first || (position - scheduled(step)) * 60 / bpm < 0.050,
-            time - lastOn >= 0.069, energy > 0.012
+        guard planned != nil || first || (position - scheduled(step)) * 60 / bpm < 0.050,
+            time - lastOn >= 0.069, (planned?.strength ?? energy) > 0.012
         else { return events }
         let gap = (time - lastMove) * bpm / 60
         let style = settings.style
@@ -587,12 +629,12 @@ struct FlowEngine {
         let bridge =
             lifted != nil && style != .answer && gap >= 0.40 && gap < 0.85
             && (rhythm.nextAttack ?? -.infinity) - beat >= 0.34
-        let answering = lifted != nil && !bridge
+        let answering = planned != nil || (lifted != nil && !bridge)
         let remaining = lifted.map { $0 + tailBeats - position } ?? .infinity
         let replyLimit = style == .answer ? 1 + Int(4 * fill) : (fill >= 0.88 ? 2 : 1)
         // A staccato articulation isn't an invitation to play a new line.
         // Wait through normal spaces between taps and leave a full release.
-        if let lifted, !bridge {
+        if let lifted, !bridge, planned == nil {
             let wait = style == .answer ? 0.30 : 0.58 + 0.20 * (1 - fill)
             guard style == .answer || slot != 0,
                 position - lifted >= wait, remaining >= 0.39,
@@ -608,7 +650,7 @@ struct FlowEngine {
             settings.bass && lifted == nil && !chordSounding && style != .answer && lead >= 40
             && bar != bassAt && (first || (downbeat && slot <= Int(division) && gap > 0.03))
             && (fill >= 0.20 || (bar.isMultiple(of: 2) && fill >= 0.07))
-        if !bassDue {
+        if !bassDue && planned == nil {
             guard !first, gap > 0.21 + 0.24 * busy, time - lastMove > 0.11,
                 !rhythm.reserved(beat)
             else { return events }
@@ -624,7 +666,11 @@ struct FlowEngine {
         music.harmonize(map, beat: beat, held: settings.latch ? [lead] : held, chord: chord)
         let part: FlowPart
         let pitch: Int
-        if bassDue, let low = music.bass(below: lead, held: held) {
+        if let planned {
+            part = .reply
+            pitch = planned.pitch
+            events += release { $0.flowPart == .reply }
+        } else if bassDue, let low = music.bass(below: lead, held: held) {
             part = .bass
             pitch = low
             bassAt = bar
@@ -651,13 +697,16 @@ struct FlowEngine {
         let bass = part == .bass
         let toBar = 4 - beat.truncatingRemainder(dividingBy: 4)
         let sustain = style == .cascade ? 0.78 : (style == .sway ? 1.12 : 1.65)
-        let gate = bass ? toBar - 0.12 : (answering ? 0.91 : min(sustain, max(0.42, toBar - 0.10)))
+        let gate = planned?.gate ?? (bass ? toBar - 0.12 : (answering ? 0.91 : min(sustain, max(0.42, toBar - 0.10))))
         let accent = bass ? 1.0 : (downbeat ? 0.94 : 0.82)
         let space = answering ? 0.82 * pow(0.76, Double(responses)) : (bridge ? 0.70 : (style == .cascade ? 0.81 : 1))
-        let level = unit(energy * min(1, 2.15 * energy) * accent * space)
+        let force = planned?.strength ?? energy
+        let level = unit(force * min(1, 2.15 * force) * (planned == nil ? accent * space : 0.71))
         // Pressure drives gain. Don't cube the gesture by also driving
         // velocity and force over their full ranges on every subdivision.
-        let registerGain = !chord.isEmpty && pitch > lead ? 0.66 : 1.0
+        // The hand may only be holding a chord while the partner sings.
+        // Do not duck the response as if it were competing with the lead.
+        let registerGain = !chord.isEmpty && pitch > lead && planned == nil ? 0.66 : 1.0
         let partner = settings.voice
         let shape = partner.isSynth ? dynamics.accent(beat: beat, bass: bass, answering: answering) : 1
         let gain = unit(settings.mix) * level * (bass ? 0.93 : 1.02) * registerGain * shape

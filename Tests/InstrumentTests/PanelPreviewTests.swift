@@ -62,6 +62,28 @@ final class PanelPreviewTests: XCTestCase {
         s.capturing = false
         s.arp = ArpSettings(enabled: true, source: .touch, pattern: .ends, style: .converge, hold: true)
         try capture("arp", ArpPanel(s: s), studio: s)
+        // Show an actual pending reply, caught between lift and the first
+        // scheduled gesture. Reuse the same voices and clocks as Perform.
+        s.flow = FlowSettings(enabled: true, style: .answer, voice: .orbit, fill: 0.84,
+                              follow: false, response: .mirror)
+        var flow = FlowEngine()
+        let now = ProcessInfo.processInfo.systemUptime
+        let start = now - 1.8
+        _ = flow.configure(s.flow, map: s.keymap, transport: FlowTransport(bpm: 96, anchor: start), at: start)
+        for (i, pitch) in [62, 64, 66, 69].enumerated() {
+            let stamp = start + [0, 0.44, 0.82, 1.25][i]
+            let note = Hit(id: i+1, pitch: Double(pitch), velocity: 0.7, pressure: 0.81,
+                           slide: 0.51, x: 0.52, layers: s.scene.layers, source: s.keymap, input: .pad)
+            _ = flow.listen([note], at: stamp)
+            s.flowTrace.add(note, at: stamp)
+        }
+        _ = flow.listen([], at: now)
+        s.flowTrace.meter = flow.meter(at: now)
+        XCTAssertEqual(s.flowTrace.meter.upcoming.count, 4)
+        let panel = FlowPanel(s: s).buttonStyle(.plain).foregroundStyle(Color.pearl)
+            .background(Color.coast).environment(\.colorScheme, .dark)
+        try capture("mirror", panel, studio: s, size: CGSize(width: 750, height: 177))
+        s.flow = FlowSettings()
         for (index, lesson) in Lesson.allCases.enumerated() {
             let guide = LearnGuide(s: s, show: .constant(true), initial: lesson)
             try capture("lesson-\(index + 1)", guide, studio: s, size: CGSize(width: 680, height: 500))

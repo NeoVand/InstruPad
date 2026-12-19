@@ -72,6 +72,10 @@ Try **Felt** with **Ripple** in D major pentatonic. Hold **1** and play **H J K*
 
 **9** changes the feel as you play. **Ripple** starts with a relaxed pulse. **Sway** leans into triplets. **Cascade** picks out sixteenths or raises the Ambient harmony. **Answer** waits for a long hold or a pause.
 
+**Try a musical conversation.** Pick **Synths → Orbit**, select **Answer**, then change **Free** to **Mirror**. Leave **After lift** on, set **Fill** near 80% and use D major pentatonic. Hold **5** and play **H J K L** with an uneven rhythm. Lift the melody fingers while holding 5. The reply turns the rising line downward, borrows your timing and accents, and aims to land on your chord. Try turning the phrase around. The little copper circles to the right of the playhead show the proposed reply. Start another phrase to take the lead back.
+
+**Echo** keeps the direction of your melody. Both modes fit the answer to the available register and a short gap, so a long phrase comes back compressed. Lower **Fill** to use just the ending or turn it above 90% to hear up to five notes. Keep **After lift** or **Latch** on to hear replies. **Free** improvises from your recent intervals and remains the default. In Perform use **Tab**, move to Duet with **=**, find **Reply** with **← →** and change it with **↓ ↑**. These options appear for pitched partners in Answer.
+
 * **Fill** brings in more subdivisions as you turn it up. **−** and **=** adjust it while playing. In Discover those keys rate sounds.
 * **Duet mix** sets the partner level for live playing, recorded takes and WAV export. Turn **Bass**, **Kick** or **Low** off to remove the low part. **After lift** leaves space for a short reply when you pause. Switch it off to stop on release.
 * **Follow** listens to a short phrase before moving the tempo. Play four even taps to establish a new pulse. The bars by the BPM show how steady the estimate is. If it picks half or double your beat, move the tempo dial closer. Turn Follow off for fixed tempo. During playback or recording, Duet locks to the loop.
@@ -359,7 +363,7 @@ Each recorded gesture retains its original pitch and key. Changing to a scale of
 
 ## MIDI and touch hardware
 
-In **… → MIDI clock**, select one direction for this session. Choose **Send clock to** for a device or the virtual InstruPad Clock output. Start Play or Record. With Send active the empty transport can clock another instrument, even with no takes. Choose **Follow clock from** to sync the loop to a device or virtual input. Arm with **R** before starting the external transport. Start, Continue, Song Position and Stop steer playback. Losing clock for half a second stops the transport. Send Start or Continue to rejoin. Use **Refresh MIDI ports** after plugging in a device.
+In **… → MIDI clock**, select one direction for this session. Choose **Send clock to** for a device or the virtual InstruPad Clock output. Start Play or Record. With Send active the empty transport can clock another instrument, even with no takes. Choose **Follow clock from** to sync the loop to a device or virtual input. Arm with **R** before starting the external transport. Start, Continue, Song Position and Stop steer playback. Losing clock for half a second stops the transport. Duet and Arp wait for Start or Continue too. You can still play direct notes. Seeking resets the generated parts to the new beat. Use **Refresh MIDI ports** after plugging in a device.
 
 Clock is independent of the MPE notes below. Avoid routing a DAW’s output back to its own input. The new sync controls do not map external controller knobs.
 
