@@ -123,6 +123,56 @@ struct ArpSettings: Equatable, Codable {
     }
 }
 
+/// A finger can unload almost completely in the last few sensor frames
+/// before lift. Keep a short history for Hold, independent for each finger.
+/// Live notes always receive the actual dynamics, even during a fast fade.
+private struct ArpLift {
+    private struct Sample {
+        let time, pressure: Double
+        let touch: TouchDynamics
+        let tone: NeuralTone?
+    }
+    private static let window = 0.070
+    private var samples = [Sample]()
+
+    mutating func follow(_ hit: Hit, touch: TouchDynamics, at time: Double) {
+        // Only keep candidates for the recent maximum. Bound the count
+        // too, in case several pressure updates arrive at one timestamp.
+        while let last = samples.last, last.touch.level <= touch.level { samples.removeLast() }
+        while let first = samples.first, samples.count >= 24 || time - first.time > Self.window {
+            samples.removeFirst()
+        }
+        samples.append(Sample(time: time, pressure: hit.pressure, touch: touch, tone: hit.neural))
+    }
+
+    func restorePressure(on hit: inout Hit, at time: Double) {
+        guard let end = hit.touch,
+              let high = samples.first(where: { (0...Self.window).contains(time - $0.time) }),
+              high.touch.input - end.input >= 0.18, end.level < high.touch.level * 0.4 else { return }
+        hit.pressure = high.pressure
+        hit.touch = high.touch
+        hit.neural = high.tone
+    }
+}
+
+private extension Hit {
+    /// Keep the earned bloom and aftertouch. A frozen motion snapshot or
+    /// physical click would replay the same bend or accent on every step.
+    mutating func releaseArpGesture() {
+        strikes = nil
+        phrase?.repeated = false
+        phrase?.link = 0
+        neural?.handLink = nil
+        neural?.click = nil
+        neural?.stretchCents = nil
+        neural?.deep = 0
+        neural?.speed = 0
+        if let art = neural?.articulation {
+            neural?.articulation = Articulation(bloom: art.bloom, stroke: 0, tremolo: 0, pulse: 0.5, hz: 0)
+        }
+    }
+}
+
 /// The arpeggiator uses the gesture queue's monotonic clock. Its output is
 /// ordinary note events, so MPE, overdubs and offline bounces hear the same
 /// performance. The audio callback does no scheduling or pattern building.
@@ -132,6 +182,7 @@ struct Arpeggiator {
     private var clockAnchor: Double?
     private var inputs: [Hit] = []
     private var pressed = Set<Int>()
+    private var lifts = [Int: ArpLift]()
     private var layers: [Layer] = []
     private var anchor = 0.0
     private var lastAttack = -Double.infinity
@@ -147,6 +198,7 @@ struct Arpeggiator {
     private(set) var sounding: Hit?
     private(set) var score = [Double]()
     var running: Bool { !inputs.isEmpty }
+    var handsOff: Bool { pressed.isEmpty }
     var playhead: Int? { running ? max(0, step - 1) : nil }
     private var interval: Double { 60 / (bpm * Double(settings.rate.stepsPerBeat)) }
     private func time(_ index: Int) -> Double {
@@ -176,11 +228,36 @@ struct Arpeggiator {
     mutating func stop() -> [BeatEvent] {
         inputs.removeAll()
         pressed.removeAll()
+        lifts.removeAll()
         lastAttack = -.infinity
         previousPitch = nil
         score.removeAll()
         step = 0
         return closeGate()
+    }
+
+    private mutating func holdTouches(_ live: [Hit], ids: Set<Int>, at stamp: Double) -> BeatEvent? {
+        for hit in live where hit.playbackInput == .pad {
+            if let touch = hit.touch { lifts[hit.id, default: ArpLift()].follow(hit, touch: touch, at: stamp) }
+        }
+        guard !pressed.isSubset(of: ids) else { return nil }
+        for i in inputs.indices {
+            let id = inputs[i].id
+            guard pressed.contains(id), !ids.contains(id), inputs[i].playbackInput == .pad else { continue }
+            lifts.removeValue(forKey: id)?.restorePressure(on: &inputs[i], at: stamp)
+            inputs[i].releaseArpGesture()
+        }
+        // Let an open gate release its bend or click in place. Only future
+        // steps use the recovered pressure, so lift can't cause a level jump.
+        guard let origin, pressed.contains(origin), !ids.contains(origin), var active = sounding,
+              let tone = active.neural else { return nil }
+        let art = tone.articulation
+        guard tone.click != nil || tone.stretchCents != nil || art?.lfo != nil
+                || (art?.vibratoCents ?? 0) != 0 || (art?.vibratoMix ?? 0) > 0
+                || (art?.tremolo ?? 0) > 0 || (art?.stroke ?? 0) > 0 else { return nil }
+        active.releaseArpGesture()
+        sounding = active
+        return BeatEvent(beat: 0, kind: .move, hit: active)
     }
 
     /// Hold remembers the full grip through a staggered release. A new grip
@@ -206,6 +283,11 @@ struct Arpeggiator {
         let live = sources.filter(next.captures)
         let ids = Set(live.map(\.id))
         let wasRunning = running
+        if next.hold && next.capturesPad {
+            if let release = holdTouches(live, ids: ids, at: stamp) { events.append(release) }
+        } else if !lifts.isEmpty {
+            lifts.removeAll(keepingCapacity: true)
+        }
         if next.hold && !pressed.isEmpty && ids.isSubset(of: pressed) {
             for hit in live {
                 if let i = inputs.firstIndex(where: { $0.id == hit.id }) { inputs[i] = hit }

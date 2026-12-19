@@ -218,6 +218,101 @@ final class ArpeggiatorTests: XCTestCase {
         XCTAssertNil(player.deadline)
     }
 
+    func testFastLiftProtectsOnlyTheReleasedFingerAndOnlyOnLaterAttacks() throws {
+        var player = Arpeggiator(), hand = HandEngine(), serial = 101
+        let settings = ArpSettings(enabled: true, source: .touch, pattern: .up, octaves: 1, hold: true, swing: 0)
+        var low = PadFinger(id: 1, x: 0.15, y: 0.5, pressure: 0.80, deepPress: 1, pressureStage: 2)
+        var high = PadFinger(id: 2, x: 0.78, y: 0.5, pressure: 0.60)
+        func update(_ fingers: [PadFinger], _ t: Double) -> [BeatEvent] {
+            _ = hand.frame(fingers, at: t)
+            return player.update(settings, transport: tempo, sources: Array(hand.active.values),
+                                 layers: parts, at: t, serial: &serial)
+        }
+        let start = try XCTUnwrap(update([low, high], 0).first?.hit)
+        XCTAssertEqual(start.neural?.click?.stage, 2)
+        low.pressureStage = 0
+        low.deepPress = 0
+        low.pressure = 0.48
+        _ = update([low, high], 0.016)
+        low.pressure = 0.18
+        let light = try XCTUnwrap(update([low, high], 0.032).last?.hit)
+        XCTAssertEqual(light.touch, hand.active[low.id]?.touch)
+        XCTAssertNotEqual(light.touch, start.touch)
+        high.pressure = 0.91
+        XCTAssertFalse(update([high], 0.043).contains { $0.kind == .on })
+        XCTAssertFalse(player.handsOff)
+        XCTAssertEqual(player.sounding?.touch, light.touch)
+        let second = try XCTUnwrap(player.advance(at: 0.25, serial: &serial).last?.hit)
+        XCTAssertEqual(second.touch, hand.active[high.id]?.touch)
+        _ = update([], 0.31)
+        XCTAssertTrue(player.handsOff)
+        let repeated = try XCTUnwrap(player.advance(at: 0.5, serial: &serial).last?.hit)
+        XCTAssertEqual(repeated.pitch, start.pitch)
+        XCTAssertEqual(repeated.touch, start.touch)
+        XCTAssertEqual(repeated.velocity, start.velocity)
+        XCTAssertNil(repeated.neural?.click)
+        let other = try XCTUnwrap(player.advance(at: 0.75, serial: &serial).last?.hit)
+        XCTAssertEqual(other.touch, second.touch)
+    }
+
+    func testHoldRespectsDeliberateQuietPlayingAndExpiresOldPressureWithoutMoreFrames() throws {
+        for (load, lift) in [(0.20, 0.14), (0.67, 0.03)] {
+            var player = Arpeggiator(), serial = 101
+            let settings = ArpSettings(enabled: true, source: .touch, hold: true, swing: 0)
+            var hand = HandEngine()
+            var finger = PadFinger(id: 1, x: 0.5, y: 0.4, pressure: 0.80)
+            func update(_ fingers: [PadFinger], _ t: Double) {
+                _ = hand.frame(fingers, at: t)
+                _ = player.update(settings, transport: tempo, sources: Array(hand.active.values),
+                                  layers: parts, at: t, serial: &serial)
+            }
+            update([finger], 0)
+            finger.pressure = load
+            update([finger], 0.02)
+            let quiet = try XCTUnwrap(hand.active[1]?.touch)
+            update([], lift)
+            let held = try XCTUnwrap(player.advance(at: 0.25, serial: &serial).last?.hit)
+            XCTAssertEqual(held.touch, quiet)
+            XCTAssertEqual(held.velocity, quiet.velocity)
+        }
+    }
+
+    func testHoldReleasesDeepClickAndBendOnceWithoutRetriggeringOrChangingDepth() throws {
+        var player = Arpeggiator(), hand = HandEngine(), serial = 101
+        let settings = ArpSettings(enabled: true, source: .touch, hold: true, swing: 0)
+        let finger = PadFinger(id: 1, x: 0.5, y: 0.4, pressure: 0.79, deepPress: 1, pressureStage: 2)
+        var hit = try XCTUnwrap(hand.frame([finger], at: 0).first?.hit)
+        hit.neural?.stretchCents = 140
+        hit.neural?.articulation?.vibratoCents = 19
+        hit.neural?.articulation?.vibratoMix = 0.8
+        hit.neural?.articulation?.tremolo = 0.72
+        hit.neural?.articulation?.lfo = MotionWave(route: .pulse, hz: 5, depth: 0.5, wave: -0.5, quadrature: 0)
+        func update(_ sources: [Hit], _ t: Double) -> [BeatEvent] {
+            player.update(settings, transport: tempo, sources: sources, layers: parts,
+                          blend: .rise, at: t, serial: &serial)
+        }
+        let start = try XCTUnwrap(update([hit], 0).first?.hit)
+        XCTAssertNotNil(start.neural?.click?.harmony)
+        XCTAssertEqual(start.soundingPitch, start.pitch + 1.4, accuracy: 1e-6)
+        let release = update([], 0.08)
+        XCTAssertEqual(release.map(\.kind), [.move])
+        XCTAssertEqual(release.first?.hit.id, start.id)
+        XCTAssertTrue(update([], 0.10).isEmpty)
+        let next = player.advance(at: 0.25, serial: &serial)
+        XCTAssertEqual(next.map(\.kind), [.off, .on])
+        for event in release + next {
+            XCTAssertFalse(event.repeatAttack)
+            XCTAssertNil(event.hit.strikes)
+            XCTAssertEqual(event.hit.soundingPitch, event.hit.pitch)
+            XCTAssertEqual(event.hit.layerGains, start.layerGains)
+            let tone = try XCTUnwrap(event.hit.neural)
+            XCTAssertNil(tone.click)
+            XCTAssertNil(tone.stretchCents)
+            XCTAssertNil(tone.articulation?.lfo)
+            XCTAssertEqual(tone.articulation?.tremolo, 0)
+        }
+    }
+
     func testHoldPreservesIndividualDepthThroughBlendEditsBetweenGates() throws {
         var player = Arpeggiator(), serial = 101
         var hand = HandEngine()
