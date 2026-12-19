@@ -5,10 +5,20 @@ import XCTest
 @testable import Instrument
 
 /// PAD_FIRST_TOUCH=1 swift test --filter FirstTouchStudies
+/// Use PAD_FIRST_TOUCH=bank for a level and response check in browser order.
 /// Identical input, factory Gentle dynamics, no normalization or prior loop tails.
 final class FirstTouchStudies: XCTestCase {
     func testLandingAndPhrase() throws {
         let mode = ProcessInfo.processInfo.environment["PAD_FIRST_TOUCH"]
+        if mode == "bank" {
+            var index = ""
+            for scene in Scene.library {
+                try render(scene)
+                index += scene.name + "\n"
+            }
+            try index.write(toFile: ".build/FirstTouch.txt", atomically: true, encoding: .utf8)
+            return
+        }
         if mode == "grid" {
             let bank = try XCTUnwrap(SynthBank.collections.first { $0.title == "Shared pulse" })
             for scene in bank.sounds { try render(scene) }
@@ -122,13 +132,23 @@ final class FirstTouchStudies: XCTestCase {
         XCTAssertLessThanOrEqual(peak, 0.781, scene.name)
         let first = try XCTUnwrap(onset)
         XCTAssertLessThan(first, 30_000, scene.name)
-        let windows = [
-            ("light", 0..<1), ("lean", 1..<3), ("click", 3..<5), ("deep", 5..<6),
-            ("taps", 8..<12), ("overlap", 12..<16), ("chords", 16..<24), ("tail", 24..<28),
-        ]
-        let levels = windows.map { label, beats in
+        func rms(_ beats: Range<Int>) -> Double {
             let samples = powers[(beats.lowerBound * 30_000)..<(beats.upperBound * 30_000)]
-            let db = 10 * log10(max(1e-14, samples.reduce(0, +) / Double(samples.count)))
+            return 10 * log10(max(1e-14, samples.reduce(0, +) / Double(samples.count)))
+        }
+        let light = rms(0..<1), deep = rms(5..<6), taps = rms(8..<12)
+        let overlap = rms(12..<16), chords = rms(16..<24)
+        // A full swell needs room to grow. Compare the two polyphonic
+        // passages, since a short detached tap has a much lower duty cycle.
+        XCTAssertGreaterThan(deep - light, 12, "\(scene.name) lost its gentle landing")
+        XCTAssertGreaterThan(taps, -42, "\(scene.name) lost the short notes")
+        XCTAssertGreaterThan(min(overlap, chords), -38, "\(scene.name) lost a part")
+        XCTAssertLessThan(abs(chords - overlap), 6, "\(scene.name) jumped at the chord")
+        let windows = [
+            ("light", light), ("lean", rms(1..<3)), ("click", rms(3..<5)), ("deep", deep),
+            ("taps", taps), ("overlap", overlap), ("chords", chords), ("tail", rms(24..<28)),
+        ]
+        let levels = windows.map { label, db in
             return "\(label) " + String(format: "%.1f", db)
         }
         let summary = String(format: "first -60 dBFS %.1f ms, peak %.3f", Double(first) / 48, peak)
