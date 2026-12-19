@@ -400,7 +400,11 @@ final class HandPipeline: @unchecked Sendable {
             }
             if let seed { engine.serial = seed }
             engine.config = config
-            if !stop && old.layers != config.layers && arp.settings.enabled { refreshArp(at: now) }
+            if !stop && arp.settings.enabled
+                && (old.layers != config.layers || (arp.settings.capturesPad && old.blend != config.blend))
+            {
+                refreshArp(at: now)
+            }
             if old.map != config.map && duet.settings.enabled {
                 refreshDuet(duet.settings)
             }
@@ -550,7 +554,7 @@ final class HandPipeline: @unchecked Sendable {
         let mode = settings ?? arp.settings
         let input = waitingForClock ? [] : (mode.capturesPad ? keys + Array(engine.active.values) : keys)
         let events = arp.update(mode, transport: transport, sources: input, layers: engine.config.layers,
-                                at: stamp, serial: &engine.serial)
+                                blend: engine.config.blend, at: stamp, serial: &engine.serial)
         publish(events, at: stamp, isArp: true)
         scheduleArp()
     }

@@ -118,6 +118,96 @@ final class ArpeggiatorTests: XCTestCase {
         XCTAssertNil(player.deadline)
     }
 
+    func testHoldPreservesIndividualDepthThroughBlendEditsBetweenGates() throws {
+        var player = Arpeggiator(), serial = 101
+        var hand = HandEngine()
+        hand.config.layers = Scene.seaGlass.layers
+        _ = hand.frame([
+            PadFinger(id: 1, x: 0.20, y: 0.45, pressure: 0.28),
+            PadFinger(id: 2, x: 0.75, y: 0.45, pressure: 1),
+        ], at: 0)
+        let settings = ArpSettings(enabled: true, source: .touch, pattern: .up, octaves: 1, hold: true,
+                                   gate: 0.5, swing: 0)
+        func update(_ hits: [Hit], _ blend: LayerBlend?, _ t: Double) -> [BeatEvent] {
+            player.update(settings, transport: tempo, sources: hits, layers: hand.config.layers,
+                          blend: blend, at: t, serial: &serial)
+        }
+        let low = try XCTUnwrap(update(Array(hand.active.values), nil, 0).first?.hit)
+        let deadline = player.deadline
+        let edit = update([], .rise, 0.04)
+        XCTAssertEqual(edit.map(\.kind), [.move])
+        XCTAssertEqual(edit.first?.hit.id, low.id)
+        XCTAssertEqual(edit.first?.previous?.layers, low.layers)
+        XCTAssertEqual(edit.first?.hit.layerGains[2], 0)
+        XCTAssertEqual(player.deadline, deadline)
+        XCTAssertEqual(player.advance(at: 0.125, serial: &serial).map(\.kind), [.off])
+        XCTAssertTrue(update([], .morph, 0.15).isEmpty)
+        let high = try XCTUnwrap(player.advance(at: 0.25, serial: &serial).last?.hit)
+        XCTAssertEqual(high.blend, .morph)
+        XCTAssertEqual(high.touch, hand.active[2]?.touch)
+        XCTAssertGreaterThan(high.layerGains[2], 0.67)
+        let again = try XCTUnwrap(player.advance(at: 0.50, serial: &serial).last?.hit)
+        XCTAssertEqual(again.blend, .morph)
+        XCTAssertEqual(again.touch, low.touch)
+        XCTAssertEqual(again.layerGains[2], 0)
+        let restored = try XCTUnwrap(update([], nil, 0.53).first)
+        XCTAssertEqual(restored.previous?.blend, .morph)
+        XCTAssertNil(restored.hit.blend)
+        XCTAssertEqual(restored.hit.layerGains, low.layerGains)
+    }
+
+    func testTouchBlendDoesNotRemixHeldKeysOrChords() throws {
+        for source in [Routing.keys, .chords] {
+            var player = Arpeggiator(), serial = 101
+            let settings = ArpSettings(enabled: true, source: .all, pattern: .up, octaves: 1, hold: true, swing: 0)
+            var key = triad[0], finger = triad[1]
+            key.input = source
+            finger.input = .pad
+            func update(_ hits: [Hit], _ blend: LayerBlend?, _ t: Double) -> [BeatEvent] {
+                player.update(settings, transport: tempo, sources: hits, layers: parts,
+                              blend: blend, at: t, serial: &serial)
+            }
+            let first = try XCTUnwrap(update([key, finger], nil, 0).first?.hit)
+            XCTAssertEqual(first.input, source)
+            XCTAssertTrue(update([], .rise, 0.05).isEmpty)
+            XCTAssertEqual(player.advance(at: 0.25, serial: &serial).last?.hit.blend, .rise)
+            let next = try XCTUnwrap(player.advance(at: 0.50, serial: &serial).last?.hit)
+            XCTAssertEqual(next.input, source)
+            XCTAssertNil(next.blend)
+            XCTAssertEqual(next.layerGains, first.layerGains)
+        }
+    }
+
+    func testHeldTouchRecordsModeAndPresetChangesOnOneStep() throws {
+        let s = Studio()
+        s.loop.onSave = {}
+        defer { s.panic() }
+        s.select(.silk)
+        s.arp = ArpSettings(enabled: true, source: .touch, rate: .quarter, hold: true, swing: 0)
+        s.loop.toggleRecord()
+        s.touches([PadFinger(id: 1, x: 0.5, y: 0.4, pressure: 0.53)])
+        s.touches([])
+        let start = try XCTUnwrap(s.arpVoice)
+        s.scene.layerMode = .rise
+        XCTAssertEqual(s.arpVoice?.blend, .rise)
+        s.select(.seaGlass)
+        XCTAssertEqual(s.arpVoice?.blend, .morph)
+        XCTAssertEqual(s.arpVoice?.layers.map(\.patch), Scene.seaGlass.layers.map(\.patch))
+        s.scene.layerMode = .stack
+        XCTAssertEqual(s.arpVoice?.id, start.id)
+        s.arp.hold = false
+        s.loop.stop()
+        let take = try XCTUnwrap(s.loop.snapshot().first)
+        XCTAssertEqual(take.filter { $0.kind == .on }.map(\.hit.id), [start.id])
+        XCTAssertEqual(take.filter { $0.kind == .off }.map(\.hit.id), [start.id])
+        let edits = take.filter { $0.previous != nil }
+        XCTAssertEqual(edits.map(\.hit.blend), [.rise, .morph, nil])
+        XCTAssertEqual(edits.map { $0.previous?.blend }, [nil, .rise, .morph])
+        XCTAssertTrue(edits.allSatisfy {
+            $0.kind == .move && $0.hit.id == start.id && $0.hit.touch == start.touch && $0.hit.strikes == nil
+        })
+    }
+
     func testOneFingerHarmonyAndContinuousExpression() throws {
         var player = Arpeggiator(), serial = 101
         var hand = HandEngine()

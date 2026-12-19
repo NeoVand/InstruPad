@@ -178,7 +178,7 @@ struct Arpeggiator {
     /// after lifting every finger replaces it without resetting the clock.
     mutating func update(
         _ next: ArpSettings, transport clock: FlowTransport, sources: [Hit], layers parts: [Layer],
-        at stamp: Double, serial: inout Int
+        blend: LayerBlend? = nil, at stamp: Double, serial: inout Int
     ) -> [BeatEvent] {
         var events = [BeatEvent]()
         if settings.source != next.source || !next.enabled { events += stop() }
@@ -224,13 +224,18 @@ struct Arpeggiator {
                 anchor += stamp + remaining * interval - time(upcoming)
             }
         }
-        if parts != layers {
-            layers = parts
-            if var active = sounding {
-                let blend = active.blend
-                events.append(active.remix(pannedParts(), blend: blend))
-                sounding = active
+        // Hold keeps each finger's depth. Follow the scene's mix even
+        // between gates and before the next contact frame.
+        if next.capturesPad {
+            for i in inputs.indices where inputs[i].blend != blend && inputs[i].playbackInput == .pad {
+                inputs[i].blend = blend
             }
+        }
+        let changedLayers = parts != layers
+        if changedLayers { layers = parts }
+        if var active = sounding, changedLayers || (active.playbackInput == .pad && active.blend != blend) {
+            events.append(active.remix(pannedParts(), blend: blend))
+            sounding = active
         }
         if var hit = sounding, let contact = live.first(where: { $0.id == origin }), contact.touch != nil {
             // Keep the current step's pitch anchor while pressure, vibrato,
@@ -239,7 +244,6 @@ struct Arpeggiator {
             hit.touch = contact.touch
             hit.neural = contact.neural
             hit.slide = contact.slide
-            hit.blend = contact.blend
             hit.x = contact.x
             hit.upperRow = contact.upperRow
             sounding = hit
