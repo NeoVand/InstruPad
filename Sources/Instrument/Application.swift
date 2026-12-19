@@ -282,6 +282,10 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         studio.bendFree = event.modifierFlags.contains(.shift)
         if event.type == .flagsChanged { return false }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option])
+        if down, modifiers == .option, let i = PlayingKeys.chords.prefix(3).firstIndex(of: code) {
+            if !event.isARepeat { studio.focusSynth(i) }
+            return true
+        }
         if down, modifiers == .option, code == 0 {
             if !event.isARepeat { studio.arp.enabled.toggle() }
             return true

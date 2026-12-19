@@ -21,7 +21,7 @@ struct Deck: View {
                 Ocean(studio: s, padFraction: layout.padFraction)
                     .placed(layout.water)
                     .allowsHitTesting(false)
-                Header(s: s, layout: layout).fittingPanel(1460, 69)
+                Header(s: s, layout: layout).fittingPanel(1526, 69)
                     .frame(width: g.size.width, height: layout.header)
                 // One compositing pass for the moving lights. Each extra
                 // render layer requires another synchronous display lookup.
@@ -31,7 +31,7 @@ struct Deck: View {
                         Spacer()
                         Grille()
                     }.padding(.horizontal, 20)
-                        .fittingPanel(1460, 69)
+                        .fittingPanel(1526, 69)
                         .frame(width: g.size.width, height: layout.header)
                         .allowsHitTesting(false)
                     LeftBank(s: s).placed(layout.left)
@@ -46,6 +46,9 @@ struct Deck: View {
                             } else if s.showingPressure {
                                 PressurePanel(s: s).padding(.horizontal, 12).padding(.vertical, 5)
                                     .fittingPanel(740, 187).background(Spill())
+                            } else if let i = s.visibleSynthSlot {
+                                SynthStrip(s: s, index: i).id(i)
+                                    .fittingPanel(650, 154).background(Spill())
                             } else {
                                 ExpressionBank(s: s).fittingPanel(640, 151)
                             }
@@ -81,7 +84,7 @@ struct Deck: View {
                 guide = true
             }
         }
-        .sheet(isPresented: $guide) { Guide(s: s, show: $guide) }
+        .sheet(isPresented: $guide) { LearnGuide(s: s, show: $guide) }
         .alert("InstruPad", isPresented: Binding(get: { s.notice != nil }, set: { if !$0 { s.notice = nil } })) {
             Button("OK") { s.notice = nil }
         } message: {
@@ -226,13 +229,8 @@ private struct Header: View {
             }.popover(isPresented: $calibration) { PadCalibration(s: s, fit: layout.fit) }
                 .help("Match the glass to your physical trackpad. Full screen centers it on the display.")
             Groove(vertical: true).frame(height: 26)
-            #if APP_STORE
-            Button {
-                s.showGuide()
-            } label: {
-                Image(systemName: "questionmark.circle").font(.system(size: 17))
-            }.help("Playing guide    ?  or  ⌘/").accessibilityLabel("Playing guide")
-            #else
+            LearnButton(s: s)
+            #if !APP_STORE
             Button {
                 s.showGestureSetup()
             } label: {
@@ -303,10 +301,16 @@ private struct Header: View {
             #if !APP_STORE
             Toggle("Enhanced trackpad input", isOn: $s.raw)
             #endif
+            Picker("Haptic guides", selection: $s.haptics) {
+                ForEach(HapticMode.allCases, id: \.self) { mode in
+                    Label(mode.rawValue, systemImage: mode.symbol).tag(mode).help(mode.hint)
+                }
+            }
             Button("Pressure curve    C") { s.togglePressure() }
             #if !APP_STORE
             Button("Gesture Lock…") { s.showGestureSetup() }
             #endif
+            MIDIClockMenu(s: s)
             Toggle("Send MPE output", isOn: $s.mpe)
             if s.mpe {
                 Picker("CC74 source", selection: $s.mpeRoute) {

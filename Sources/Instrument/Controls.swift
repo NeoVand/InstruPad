@@ -38,6 +38,7 @@ struct Etch: View {
 enum ConsoleSection: String, CaseIterable {
     case motion = "Motion LFO", sound = "Sound", discover = "Discover", duet = "Duet", loop = "Loop"
     case pressure = "Pressure", effects = "Effects", mixer = "Mixer"
+    case arpeggio = "Arpeggio", layerA = "Layer A", layerB = "Layer B", layerC = "Layer C"
 
     var symbol: String {
         switch self {
@@ -49,6 +50,10 @@ enum ConsoleSection: String, CaseIterable {
         case .pressure: return "touchid"
         case .effects: return "slider.horizontal.3"
         case .mixer: return "slider.vertical.3"
+        case .arpeggio: return "pianokeys"
+        case .layerA: return "a.circle"
+        case .layerB: return "b.circle"
+        case .layerC: return "c.circle"
         }
     }
 }

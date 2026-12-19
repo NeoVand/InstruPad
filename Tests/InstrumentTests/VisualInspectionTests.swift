@@ -26,6 +26,7 @@ final class VisualInspectionTests: XCTestCase {
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_SYNTH"] == "1" {
             s.select(SynthBank.scenes[0])
             s.arp.enabled = true
+            if ProcessInfo.processInfo.environment["PAD_PREVIEW_STRIP"] == "1" { s.focusSynth(0) }
         }
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_SPLIT"] == "1" { s.splitOctaves = true }
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_DUET"] == "1" { s.toggleDuet() }

@@ -36,9 +36,28 @@ enum InputID: Hashable {
             if !flow.enabled { flowTrace = FlowTrace() }
         }
     }
+    var synthSlot: Int?
+    var visibleSynthSlot: Int? { live.editingLayer ?? synthSlot }
+    func focusSynth(_ index: Int) {
+        guard scene.layers.indices.contains(index) else { return }
+        let same = visibleSynthSlot == index
+        showingKeys = false
+        showingPressure = false
+        showingDuet = false
+        if capturing {
+            synthSlot = nil
+            if same && live.editingLayer != nil { live.active = false }
+            else { live.focus(layer: index, macros: scene.layers[index].engine != nil) }
+        } else {
+            synthSlot = same ? nil : index
+        }
+    }
+
     var showingDuet = false {
         didSet {
             if showingDuet {
+                synthSlot = nil
+                if live.editingLayer != nil { live.active = false }
                 showingKeys = false
                 showingPressure = false
                 if discovering { toggleDiscovery() }
@@ -89,6 +108,8 @@ enum InputID: Hashable {
     }
     var echoBypassed = false { didSet { apply() } }
     var pressureCurve = PressureCurve.gentle { didSet { configure() } }
+    @ObservationIgnored private var hapticGuide = HapticGuide()
+    var haptics = HapticMode.off { didSet { hapticGuide = HapticGuide() } }
     var showingKeys = false { didSet { if showingKeys { showingPressure = false; showingDuet = false } } }
     private(set) var playingKeys = Set<UInt16>()
     // Store the sounding inversion, so lifting the newest key restores the
@@ -98,6 +119,8 @@ enum InputID: Hashable {
     var showingPressure = false {
         didSet {
             if showingPressure {
+                synthSlot = nil
+                if live.editingLayer != nil { live.active = false }
                 showingDuet = false
                 showingKeys = false
                 if discovering { toggleDiscovery() }
@@ -127,6 +150,7 @@ enum InputID: Hashable {
     var calibrationHint: String?
     var touchInputs: [Double] { hits.values.compactMap { $0.touch?.input } }
     let midi = MPE()
+    let midiClock = MIDIClock()
     let loop: Looper
     var splitOctaves = false {
         didSet { if oldValue != splitOctaves { configure() } }
@@ -181,7 +205,10 @@ enum InputID: Hashable {
     }
     var capturing = false {
         didSet {
-            if capturing != oldValue { calibrationHint = nil }
+            if capturing != oldValue {
+                calibrationHint = nil
+                hapticGuide = HapticGuide()
+            }
             if !capturing { live.active = false }
             pad?.isPlaying = capturing
             if oldValue && !capturing && flow.enabled && !flow.latch { player.cancelDuet() }
@@ -226,7 +253,21 @@ enum InputID: Hashable {
             discovery = saved
         }
         player.onFrame = { [weak self] in self?.mirror($0, $1) }
-        loop.onTransport = { [weak player] in player?.transportChanged($0) }
+        loop.onTransport = { [weak player, weak midiClock] clock in
+            player?.transportChanged(clock)
+            midiClock?.changed(clock)
+        }
+        midiClock.onBeat = { [weak self] beat in
+            guard let self else { return }
+            let prior = self.loop.bpm
+            self.loop.follow(beat)
+            if self.loop.bpm != prior { self.apply() }
+        }
+        midiClock.onStop = { [weak self] in
+            self?.loop.stop()
+            self?.player.clockStopped()
+        }
+        midiClock.onError = { [weak self] in self?.notice = $0 }
         output.onChange = { [weak self] in self?.audioError = self?.audio.error }
         loop.onSave = { [weak self] in
             self?.saveLoop()
@@ -248,6 +289,7 @@ enum InputID: Hashable {
             neural = saved.neural ?? NeuralSettings()
             echoBypassed = saved.echoBypassed ?? false
             pressureCurve = saved.pressureCurve ?? .gentle
+            haptics = saved.haptics ?? .off
             scene = saved.scene
             splitOctaves = saved.splitOctaves ?? false
             keymap = saved.map
@@ -294,6 +336,7 @@ enum InputID: Hashable {
         var arp: ArpSettings?
         var chordMix: Double?
         var splitOctaves: Bool?
+        var haptics: HapticMode?
     }
     private struct Recording: Codable {
         var bars: Int, takes: [[BeatEvent]]
@@ -313,7 +356,7 @@ enum InputID: Hashable {
             neural: neural, neuralMPE: mpeRoute == .neural, frames: audio.preferredFrames,
             pressureCurve: pressureCurve,
             instruments: loop.instruments, mpeRoute: mpeRoute, echoBypassed: echoBypassed, flow: flow, arp: arp, chordMix: chordMix,
-            splitOctaves: splitOctaves)
+            splitOctaves: splitOctaves, haptics: haptics)
         UserDefaults.standard.set(try? JSONEncoder().encode(settings), forKey: "session")
     }
     private let disk = DispatchQueue(label: "music.instrupad.save", qos: .utility)
@@ -333,6 +376,7 @@ enum InputID: Hashable {
     func close() {
         capturing = false
         panic()
+        midiClock.select(.off, transport: loop.transport)
         save()
         disk.sync {}
     }
@@ -422,6 +466,7 @@ enum InputID: Hashable {
     }
     func octave(_ delta: Int) { keymap.octave = min(2, max(-2, keymap.octave + delta)) }
     func tempo(_ value: Int) {
+        guard !midiClock.following else { return }
         let bpm = min(200, max(40, value))
         if latchedTempo != nil && bpm == loop.bpm {
             // A learned tempo may be just one step from the dial. In that
@@ -513,12 +558,14 @@ enum InputID: Hashable {
     }
     #endif
     func panic() {
+        midiClock.cancelFollow()
         loop.stop()
         release()
         midi.panic()
         rsPanic(ptr)
     }
     func release() {
+        hapticGuide = HapticGuide()
         live.active = false
         stopAudition()
         sustain = false
@@ -650,6 +697,13 @@ enum InputID: Hashable {
     }
     private func mirror(_ changes: [HandPipeline.Change], _ active: [Int: Hit]) {
         clicks.consume(changes, active: active)
+        if haptics != .off, capturing, window?.isKeyWindow == true,
+            let cue = hapticGuide.consume(
+                changes, active: active, map: keymap, mode: haptics,
+                clicks: clicks, now: ProcessInfo.processInfo.systemUptime)
+        {
+            HapticGuide.play(cue)
+        }
         for batch in changes {
             if batch.contactsOnly { continue }
             if batch.isArp {

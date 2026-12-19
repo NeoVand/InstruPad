@@ -369,10 +369,70 @@ private struct VoiceBrowser: View {
     }
 }
 
+private enum SynthFocus: String, CaseIterable {
+    case sound = "Voice", tone = "Filter", motion = "LFO"
+}
+
+/// Bring one row of the full editor into the performance surface. The live
+/// keyboard also drives this view so the highlighted controls are audible.
+struct SynthStrip: View {
+    @Bindable var s: Studio
+    let index: Int
+    @State private var tab: SynthFocus?
+    @State private var editor: SynthPage?
+    private var layer: Layer { s.scene.layers[index] }
+    private var focus: SynthFocus {
+        if s.live.editingLayer == index {
+            let p = s.live.parameter
+            if p.macroTitle != nil && layer.engine != nil { return .sound }
+            return ["LFO shape", "Route", "LFO amount", "Speed"].contains(p.name) ? .motion : .tone
+        }
+        if tab == .sound && layer.engine == nil { return .tone }
+        return tab ?? (layer.engine == nil ? .tone : .sound)
+    }
+
+    var body: some View {
+        let hue = Bank.layer(index).light
+        VStack(spacing: 8) {
+            HStack(spacing: 9) {
+                Button { editor = .browse } label: {
+                    HStack(spacing: 6) {
+                        Etch("ABC".map(String.init)[index], 13, 1)
+                        Text(layer.name).font(.system(size: 16, weight: .semibold, design: .rounded))
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                    }.foregroundStyle(hue).contentShape(Rectangle())
+                }.help("Choose a voice for this layer")
+                Spacer(minLength: 3)
+                ForEach(SynthFocus.allCases.filter { layer.engine != nil || $0 != .sound }, id: \.self) { page in
+                    Button { tab = page } label: {
+                        Text(page.rawValue).frame(width: 60, height: 27)
+                    }.buttonStyle(HardwareKey(lit: page == focus, subtle: true))
+                        .accessibilityAddTraits(page == focus ? .isSelected : [])
+                }
+                Spacer(minLength: 3)
+                Button { editor = .edit } label: {
+                    Label("Full edit", systemImage: "arrow.up.left.and.arrow.down.right").frame(width: 92, height: 27)
+                }.buttonStyle(HardwareKey(subtle: true))
+                    .help("Compare, vary, copy and edit all controls together")
+                Button { s.focusSynth(index) } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 17)).frame(width: 28, height: 27)
+                }.accessibilityLabel("Close synth controls")
+            }.frame(height: 30)
+            ToneEditor(layer: layer, settings: Binding(
+                get: { layer.settings }, set: { s.scene.layers[index].design = $0 }
+            ), browse: { editor = .browse }, focus: focus)
+        }.padding(.horizontal, 19).frame(width: 650, height: 154)
+            .consoleBank(.layer(index)).font(.system(size: 13, weight: .semibold, design: .rounded))
+            .popover(item: $editor) { SynthEditor(s: s, index: index, page: $0) }
+    }
+}
+
 private struct ToneEditor: View {
     let layer: Layer
     @Binding var settings: SynthDesign
     let browse: () -> Void
+    var focus: SynthFocus? = nil
     @Environment(\.bank) private var bank
 
     private var baseline: SynthDesign {
@@ -381,11 +441,11 @@ private struct ToneEditor: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            oscillator
-            Groove()
-            filter
-            Groove()
-            lfo
+            if focus == nil || focus == .sound { oscillator }
+            if focus == nil { Groove() }
+            if focus == nil || focus == .tone { filter }
+            if focus == nil { Groove() }
+            if focus == nil || focus == .motion { lfo }
         }
     }
 
@@ -441,14 +501,7 @@ private struct ToneEditor: View {
         label: @escaping (T) -> String = { $0.rawValue }
     ) -> some View where T.RawValue == String {
         let value = label(selection.wrappedValue)
-        return Menu {
-            ForEach(choices, id: \.self) { choice in
-                Button { selection.wrappedValue = choice } label: {
-                    if choice == selection.wrappedValue { Label(label(choice), systemImage: "checkmark") }
-                    else { Text(label(choice)) }
-                }
-            }
-        } label: {
+        return PanelPicker(name: name, value: value) {
             HStack(spacing: 5) {
                 Text(value).lineLimit(1).minimumScaleFactor(0.85)
                 Spacer(minLength: 0)
@@ -456,7 +509,13 @@ private struct ToneEditor: View {
                     .foregroundStyle(Color.muted)
             }.padding(.horizontal, 10).frame(width: width, height: 27)
                 .background(Color.keySurface, in: Capsule())
-        }.cleanMenu().accessibilityLabel(name).accessibilityValue(value)
+        } choices: {
+            ForEach(choices, id: \.self) { choice in
+                ChoiceRow(label(choice), selected: choice == selection.wrappedValue) {
+                    selection.wrappedValue = choice
+                }
+            }
+        }
     }
 
     private var filter: some View {

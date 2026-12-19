@@ -32,8 +32,34 @@ final class PanelPreviewTests: XCTestCase {
         s.selectPatch(18, at: 2)
         try capture("legacy", SynthEditor(s: s, index: 2, page: .edit), studio: s, size: layerSize)
 
+        // Exercise the same focus, left/right and adjustment path as Perform.
+        // This test session has no TrackpadView, monitor or audio callback.
+        s.capturing = true
+        s.focusSynth(1)
+        XCTAssertEqual(s.visibleSynthSlot, 1)
+        for (tab, control) in [("voice", "Detune"), ("filter", "Resonance"), ("lfo", "LFO amount")] {
+            func title() -> String { s.live.parameter.macroTitle?(s) ?? s.live.parameter.name }
+            for _ in 0..<12 {
+                if title() == control { break }
+                XCTAssertTrue(s.handleLiveKey(124, repeating: false))
+            }
+            XCTAssertEqual(title(), control)
+            let prior = s.scene.layers[1].settings
+            XCTAssertTrue(s.handleLiveKey(126, repeating: false))
+            XCTAssertNotEqual(s.scene.layers[1].settings, prior)
+            let strip = SynthStrip(s: s, index: 1)
+                .environment(\.liveName, s.live.focusedName)
+                .buttonStyle(.plain).foregroundStyle(Color.pearl).background(Color.coast)
+                .environment(\.colorScheme, .dark)
+            try capture("strip-\(tab)", strip, studio: s, size: CGSize(width: 650, height: 154))
+        }
+        s.capturing = false
         s.arp = ArpSettings(enabled: true, source: .touch, pattern: .ends, style: .converge, hold: true)
         try capture("arp", ArpPanel(s: s), studio: s)
+        for (index, lesson) in Lesson.allCases.enumerated() {
+            let guide = LearnGuide(s: s, show: .constant(true), initial: lesson)
+            try capture("lesson-\(index + 1)", guide, studio: s, size: CGSize(width: 680, height: 500))
+        }
     }
 
     @MainActor private func capture<Panel: View>(

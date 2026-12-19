@@ -49,6 +49,61 @@ struct LiveControls {
             }
         }
 
+        var macroTitle: ((Studio) -> String?)?
+
+        static func layer(_ index: Int) -> [Self] {
+            func knob(_ name: String, _ path: WritableKeyPath<SynthDesign, Double>) -> Self {
+                Self(name: name) { studio in
+                    let value = studio.scene.layers[index].settings[keyPath: path]
+                    return ("\(Int((value * 100).rounded()))%", value)
+                } adjust: { studio, delta in
+                    let layer = studio.scene.layers[index]
+                    var d = layer.settings
+                    d[keyPath: path] = unit(d[keyPath: path] + 0.025 * Double(delta))
+                    if d.filter == .off && (path == \.cutoff || path == \.resonance || path == \.sweep
+                        || (path == \.depth && d.target == .cutoff && d.depth > 0)) { d.filter = .low }
+                    studio.scene.layers[index].design = d
+                }
+            }
+            func choice<T: CaseIterable & RawRepresentable & Equatable>(
+                _ name: String, _ path: WritableKeyPath<SynthDesign, T>
+            ) -> Self where T.RawValue == String {
+                func options(_ layer: Layer) -> [T] {
+                    T.allCases.filter { layer.engine != nil || ($0 as? ModTarget)?.macroIndex == nil }
+                }
+                return Self(name: name, allowsRepeat: false) { studio in
+                    let layer = studio.scene.layers[index]
+                    let v = layer.settings[keyPath: path]
+                    let choices = options(layer)
+                    let title = (v as? ModTarget)?.macroIndex.flatMap { layer.engine?.labels[$0] }
+                    return (title ?? v.rawValue, Double(choices.firstIndex(of: v) ?? 0) / Double(choices.count - 1))
+                } adjust: { studio, delta in
+                    let choices = options(studio.scene.layers[index])
+                    var design = studio.scene.layers[index].settings
+                    let i = choices.firstIndex(of: design[keyPath: path]) ?? 0
+                    design[keyPath: path] = choices[(i + choices.count + delta) % choices.count]
+                    if T.self == ModTarget.self && design.filter == .off && design.target == .cutoff
+                        && design.depth > 0 { design.filter = .low }
+                    studio.scene.layers[index].design = design
+                }
+            }
+            var controls = [choice("Filter", \.filter), knob("Cutoff", \.cutoff), knob("Resonance", \.resonance),
+                            knob("Sweep", \.sweep), choice("LFO shape", \.wave), choice("Route", \.target),
+                            knob("LFO amount", \.depth), choice("Speed", \.rate)]
+            for i in 0..<4 {
+                var parameter = knob("Macro \(i + 1)", \.macros[i])
+                parameter.macroTitle = { $0.scene.layers[index].engine?.labels[i] }
+                let read = parameter.read, adjust = parameter.adjust
+                parameter = Self(name: parameter.name, read: { studio in
+                    studio.scene.layers[index].engine == nil ? ("—", 0) : read(studio)
+                }, adjust: { studio, delta in
+                    if studio.scene.layers[index].engine != nil { adjust(studio, delta) }
+                }, macroTitle: parameter.macroTitle)
+                controls.append(parameter)
+            }
+            return controls
+        }
+
         static func octave(_ i: Int) -> Self {
             Self(name: "Octave \(["A", "B", "C"][i])") { s in
                 let value = s.scene.layers[i].octave
@@ -101,7 +156,35 @@ struct LiveControls {
             .dial("Pull", \.neural.stretchCents, 0...300, step: 10) { "±\(Int($0))¢" },
             .dial("Bloom", \.neural.riseSeconds, 0.4...2.5, step: 0.1) { String(format: "%.1f s", $0) },
         ]),
+        (.arpeggio, [
+            .toggle("Arp", \.arp.enabled), .options("Source", \.arp.source), .options("Rate", \.arp.rate),
+            .options("Pattern", \.arp.pattern), .options("Style", \.arp.style), .toggle("Hold", \.arp.hold),
+            .toggle("Harmony", \.arp.harmonize) { $0.arp.source.includesPad ? nil : "Touch only" },
+            Parameter(name: "Octaves") { (String($0.arp.octaves), Double($0.arp.octaves - 1) / 3) }
+                adjust: { $0.arp.octaves = min(4, max(1, $0.arp.octaves + $1)) },
+            .dial("Gate", \.arp.gate, 0.08...1), .dial("Swing", \.arp.swing),
+            .dial("Spread", \.arp.spread), .dial("Glide", \.arp.glide),
+        ]),
+        (.layerA, Parameter.layer(0)), (.layerB, Parameter.layer(1)), (.layerC, Parameter.layer(2)),
     ]
+
+    var editingLayer: Int? {
+        guard active else { return nil }
+        switch section {
+        case .layerA: return 0
+        case .layerB: return 1
+        case .layerC: return 2
+        default: return nil
+        }
+    }
+
+    mutating func focus(layer: Int, macros: Bool) {
+        let section = [ConsoleSection.layerA, .layerB, .layerC][layer]
+        guard let i = Self.groups.firstIndex(where: { $0.section == section }) else { return }
+        index = i
+        slot = macros ? Self.groups[i].controls.firstIndex { $0.macroTitle != nil } ?? 0 : 0
+        active = true
+    }
 
     var focusedName: String? {
         guard active else { return nil }
@@ -121,13 +204,16 @@ struct LiveControls {
     var section: ConsoleSection { Self.groups[index].section }
     var parameter: Parameter { Self.groups[index].controls[slot] }
 
-    mutating func move(group: Bool, delta: Int) {
+    mutating func move(group: Bool, delta: Int, studio: Studio? = nil) {
         let count = group ? Self.groups.count : Self.groups[index].controls.count
         if group {
             index = (index + count + delta) % count
             slot = 0
         } else {
-            slot = (slot + count + delta) % count
+            for _ in 0..<count {
+                slot = (slot + count + delta) % count
+                guard let studio, let title = parameter.macroTitle, title(studio) == nil else { break }
+            }
         }
     }
 }
@@ -144,7 +230,7 @@ extension Studio {
         case 24, 27:
             if !repeating { live.move(group: true, delta: code == 24 ? 1 : -1) }
         case 123, 124:
-            if !repeating { live.move(group: false, delta: code == 124 ? 1 : -1) }
+            if !repeating { live.move(group: false, delta: code == 124 ? 1 : -1, studio: self) }
         case 125, 126:
             let parameter = live.parameter
             if !repeating || parameter.allowsRepeat { parameter.adjust(self, code == 126 ? 1 : -1) }

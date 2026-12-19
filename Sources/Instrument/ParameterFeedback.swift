@@ -147,7 +147,7 @@ struct ParameterDisplay: View {
             KeyMark("=")
             Spacer(minLength: 3)
             KeyMark("←")
-            Text(control.name).frame(width: 108)
+            Text(control.macroTitle?(s) ?? control.name).frame(width: 108)
             KeyMark("→")
             Spacer(minLength: 3)
             KeyMark("↓")
@@ -159,7 +159,7 @@ struct ParameterDisplay: View {
             KeyMark("↑")
         }.font(.system(size: 14, weight: .semibold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.8)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Live, \(s.live.section.rawValue), \(control.name)")
+            .accessibilityLabel("Live, \(s.live.section.rawValue), \(control.macroTitle?(s) ?? control.name)")
             .accessibilityValue(text)
     }
 

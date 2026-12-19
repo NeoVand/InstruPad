@@ -206,14 +206,14 @@ private struct LayerStrip: View {
                     }.frame(maxWidth: .infinity).contentShape(Rectangle())
                 }.help(layer.enabled ? "Mute \(layer.name)" : "Enable \(layer.name)")
                     .accessibilityLabel(name).accessibilityValue(layer.enabled ? "On" : "Muted")
-                Button { editor = .edit } label: {
+                Button { s.focusSynth(index) } label: {
                     Image(systemName: "slider.horizontal.3")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(layer.enabled ? bank.light : .muted)
                         .frame(width: 27, height: compact ? 21 : 25)
-                }.buttonStyle(HardwareKey(lit: editor == .edit, subtle: true))
+                }.buttonStyle(HardwareKey(lit: s.visibleSynthSlot == index, subtle: true))
                     .accessibilityLabel("Edit \(name)")
-                    .help("Edit \(layer.name), filter and layer LFO")
+                    .help("Edit \(layer.name), filter and layer LFO    ⌥\(index + 1)")
             }
             Spacer(minLength: 0)
             HStack(spacing: 8) {
