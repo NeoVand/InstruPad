@@ -140,7 +140,10 @@ final class PanelPreviewTests: XCTestCase {
                               beats: 4, route: .aftertouch, chords: 0.55, duet: 0.6)
         let plan = try MIDIExport(score: score).prepare()
         let selection = MIDISelection(route: score.route)
-        let view = NSHostingView(rootView: MIDIExportPanel(plan: plan, selection: selection))
+        var suggested = selection.filename("Silk")
+        let view = NSHostingView(rootView: MIDIExportPanel(plan: plan, selection: selection) { previous in
+            if let newName = selection.rename(suggested, scene: "Silk", from: previous) { suggested = newName }
+        })
         let rect = NSRect(origin: .zero, size: view.fittingSize).integral
         let win = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
         win.isReleasedWhenClosed = false
@@ -166,7 +169,9 @@ final class PanelPreviewTests: XCTestCase {
         XCTAssertEqual(selection.filename("Silk"), "Silk – Tracks.mid")
         try await tap(155, 33)
         XCTAssertEqual(selection.format, .mpe)
-        XCTAssertEqual(selection.filename("Silk"), "Silk – MPE.mid")
+        XCTAssertEqual(suggested, "Silk – MPE.mid")
+        XCTAssertEqual(selection.rename("Silk – Tracks", scene: "Silk", from: .tracks), "Silk – MPE.mid")
+        suggested = "My melody.mid"
         XCTAssertFalse(selection.included(in: plan).contains(.drums))
         for x in [129, 205, 282, 51] { try await tap(CGFloat(x), 140) }
         XCTAssertEqual(selection.included(in: plan), [.melody])
@@ -175,6 +180,7 @@ final class PanelPreviewTests: XCTestCase {
         XCTAssertEqual(parsed.tracks[0].messages.filter { $0.bytes[0] & 0xf0 == 0x90 }.count, 1)
         try await tap(53, 33)
         XCTAssertEqual(selection.format, .tracks)
+        XCTAssertEqual(suggested, "My melody.mid")
         XCTAssertEqual(selection.included(in: plan), [.melody, .drums])
         try await tap(51, 140)
         try await tap(155, 33)

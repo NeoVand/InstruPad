@@ -24,14 +24,11 @@ extension Studio {
                 panel.allowedContentTypes = [.midi]
                 panel.canCreateDirectories = true
                 panel.nameFieldStringValue = choice.filename(name)
-                let accessory = MIDIExportPanel(plan: plan, selection: choice)
-                    .onChange(of: choice.format) { [weak panel] previous, _ in
-                        guard let panel else { return }
-                        let prior = name + " – " + previous.rawValue
-                        if panel.nameFieldStringValue == prior || panel.nameFieldStringValue == prior + ".mid" {
-                            panel.nameFieldStringValue = choice.filename(name)
-                        }
-                    }
+                let accessory = MIDIExportPanel(plan: plan, selection: choice) { [weak panel] previous in
+                    guard let panel, let filename = choice.rename(panel.nameFieldStringValue, scene: name,
+                                                                  from: previous) else { return }
+                    panel.nameFieldStringValue = filename
+                }
                 let view = NSHostingView(rootView: accessory)
                 let size = view.fittingSize
                 view.sizingOptions = []
@@ -72,6 +69,13 @@ extension Studio {
     }
 
     func filename(_ name: String) -> String { name + " – " + format.rawValue + ".mid" }
+
+    /// Finder may hide the extension. Leave any user-supplied name alone.
+    func rename(_ current: String, scene: String, from previous: MIDIFormat) -> String? {
+        let prior = scene + " – " + previous.rawValue
+        guard current == prior || current == prior + ".mid" else { return nil }
+        return filename(scene)
+    }
 }
 
 /// A preview inside the native save sheet. The CC74 choice belongs to
@@ -79,6 +83,7 @@ extension Studio {
 struct MIDIExportPanel: View {
     let plan: MIDIPlan
     @Bindable var selection: MIDISelection
+    var formatChanged: (MIDIFormat) -> Void = { _ in }
     private var expressive: Bool { selection.format == .mpe }
 
     var body: some View {
@@ -164,7 +169,12 @@ struct MIDIExportPanel: View {
 
     private func option(_ format: MIDIFormat, symbol: String) -> some View {
         let selected = selection.format == format
-        return Button { selection.format = format } label: {
+        return Button {
+            let previous = selection.format
+            guard previous != format else { return }
+            selection.format = format
+            formatChanged(previous)
+        } label: {
             Label(format.rawValue, systemImage: symbol)
                 .fontWeight(.semibold).padding(.horizontal, 13).frame(height: 28)
         }
