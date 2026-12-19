@@ -2,6 +2,22 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# Reject mistyped preview flags before entering the default replacement path.
+destination=""
+if (( $# )); then
+    if [[ "$1" != --side-by-side || $# -gt 2 ]] ||
+       [[ $# -eq 2 && ! "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+        echo "Usage: $0 [--side-by-side [label]]" >&2
+        exit 2
+    fi
+    version="$(plutil -extract CFBundleShortVersionString raw Assets/Info.plist)"
+    destination="dist/$version${2:+-$2}"
+    if [[ -e "$destination/InstruPad.app" || -L "$destination/InstruPad.app" ]]; then
+        echo "Build already exists in $destination." >&2
+        exit 1
+    fi
+fi
+
 scratch="${SWIFT_SCRATCH_PATH:-.build}"
 swift build -c release --scratch-path "$scratch"
 
@@ -19,16 +35,15 @@ cp -RX Assets/Samples "$contents/Resources/"
 
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --strict "$app"
-if [[ "${1:-}" == "--side-by-side" ]]; then
-    # Keep an ongoing performance on its original bundle until the player quits.
-    version="$(plutil -extract CFBundleShortVersionString raw Assets/Info.plist)"
-    destination="dist/$version"
+if [[ -n "$destination" ]]; then
+    # Two sequential previews may share a marketing version. Never replace
+    # either preview, even if another build finished while we compiled.
     mkdir -p "$destination"
-    if [[ -e "$destination/InstruPad.app" ]]; then
-        echo "Build $version already exists in $destination." >&2
+    mv -n "$app" "$destination/"
+    if [[ -d "$app" ]]; then
+        echo "Build already exists in $destination." >&2
         exit 1
     fi
-    mv "$app" "$destination/"
     printf 'Built %s/%s/InstruPad.app\n' "$PWD" "$destination"
     exit 0
 fi

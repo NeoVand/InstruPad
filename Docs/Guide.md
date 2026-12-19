@@ -531,7 +531,7 @@ Enhanced input uses optional, undocumented MultitouchSupport symbols on the defa
 
 Requires macOS 14 or newer, a Metal-capable Mac and Xcode 16 or newer with the macOS 15 SDK or later. The local build targets the architecture of the build machine. It is ad hoc signed for local use.
 
-To package a new version without replacing the running bundle, use `./build.sh --side-by-side`. It creates `dist/<version>/InstruPad.app` and refuses to overwrite an existing versioned build.
+To package a new version without replacing the running bundle, use `./build.sh --side-by-side`. It creates `dist/<version>/InstruPad.app` and refuses to overwrite an existing versioned build. To keep another build of the same version, add a label. For example, `./build.sh --side-by-side studio` creates `dist/<version>-studio/InstruPad.app`. Both copies use the same session files. Quit one before opening the other.
 
 ```sh
 ./build.sh
