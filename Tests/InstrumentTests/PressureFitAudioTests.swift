@@ -62,7 +62,8 @@ import XCTest
     }
 
     private func bounce(_ events: [BeatEvent], beats: Int, controls: RSControls, name: String? = nil) throws -> Audio {
-        let keep = name != nil && ProcessInfo.processInfo.environment["PAD_FIT_AUDIO"] == "1"
+        let keep = name != nil && (ProcessInfo.processInfo.environment["PAD_FIT_AUDIO"] == "1"
+            || ProcessInfo.processInfo.environment["PAD_FIT_FILM"] != nil)
         let url = keep ? URL(fileURLWithPath: ".build/Fit-\(name ?? "").wav")
                        : FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
         defer { if !keep { try? FileManager.default.removeItem(at: url) } }
@@ -148,6 +149,9 @@ import XCTest
         XCTAssertGreaterThan(personal.dB(), original.dB() + 4)
         XCTAssertGreaterThan(personal.dB(), -38)
         XCTAssertGreaterThan(personal.peak, 0.06)
+        if let mode = ProcessInfo.processInfo.environment["PAD_FIT_FILM"], ["1", "stills"].contains(mode) {
+            try PressureFitFilm.render(original: before, fitted: after, curve: fit(), stills: mode == "stills")
+        }
     }
 
     private func phrase() -> [[PadFinger]] {
@@ -162,7 +166,8 @@ import XCTest
             (12.02, 0.85, 2, 0.59), (12.99, 0.62, 1, 0.53), (13.76, 1.92, 0, 0.65)
         ]
         let lower: [Note] = [
-            (1.54, 1.92, 0, 0.50), (2.58, 1.08, 4, 0.47),
+            // Leave the opening calibration gesture completely alone.
+            (2.13, 1.33, 0, 0.50), (2.58, 1.08, 4, 0.47),
             (3.98, 2.94, 3, 0.55), (4.74, 1.84, 7, 0.47), (6.76, 0.85, 5, 0.49),
             (7.98, 1.93, 5, 0.53), (8.53, 1.03, 2, 0.46), (10.01, 1.63, 4, 0.54),
             (10.52, 0.91, 7, 0.48), (11.95, 1.72, 4, 0.51), (12.80, 0.75, 6, 0.46),
