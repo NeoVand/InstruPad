@@ -184,6 +184,10 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     // Survives an early punch-out until this take reaches its first replay.
     @ObservationIgnored private var handoff = (duet: false, arp: false)
     @ObservationIgnored private var held: [Int: Hit] = [:]
+    // Track the actual live note stream, including pedaled voices, separately
+    // from both playback and the notes owned by the current take.
+    @ObservationIgnored private var direct: [Int: Hit] = [:]
+    @ObservationIgnored private var punch: (time: Double, count: Int)?
     @ObservationIgnored private(set) var sounding: [Int: Hit] = [:]
     private struct Entry {
         var event: BeatEvent
@@ -248,8 +252,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         // Unstamped keyboard events and timestamped sensor events must cross
         // a pending wrap before the armed/recording decision, on the same clock.
         let stamp = time ?? now
-        let starts = event.repeatAttack && held[event.hit.id] == nil
-        if armed && !playing && !followsClock && event.hit.flowPart == nil && (event.kind == .on || starts) {
+        if armed && !playing && !followsClock && event.hit.flowPart == nil && (event.kind == .on || event.repeatAttack) {
             play(at: stamp)
         }
         // A voice on the downbeat may reach the recorder just before its
@@ -259,7 +262,16 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         {
             tick()
         }
+        // Cross the boundary before tracking the event. A new note one
+        // frame after the downbeat must land once at its actual offset.
+        if playing, event.hit.flowPart == nil, event.hit.arpeggiated != true {
+            if trackDirect(event, at: stamp) { return }
+        } else if let punch, stamp < punch.time {
+            // A queued gate from the old bar must not claim a handoff.
+            return
+        }
         guard recording else { return }
+        let starts = event.repeatAttack && held[event.hit.id] == nil
         let beat = min(
             Double(beats) - 0.0001,
             max(take.last?.beat ?? 0, (stamp - anchor) / secondsPerBeat - Double(cycle * beats)))
@@ -267,12 +279,51 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         held[event.hit.id] = event.kind == .off ? nil : event.hit
         var captured = event
         captured.beat = beat
-        if starts { captured.kind = .on }
+        if starts {
+            captured.kind = .on
+            captured.previous = nil
+        }
         if captured.kind == .on {
             if captured.hit.flowPart != nil { handoff.duet = true }
             if captured.hit.arpeggiated == true { handoff.arp = true }
         }
         take.append(captured)
+    }
+
+    // Copy the latest expression, never the most recent attack or mix
+    // transition. These events go into the take only, not the live synth.
+    private func carry(_ hit: Hit, at index: Int) {
+        var voice = hit
+        voice.strikes = nil
+        voice.phrase?.repeated = false
+        held[voice.id] = voice
+        take.insert(BeatEvent(beat: 0, kind: .on, hit: voice), at: index)
+    }
+
+    // Return true when a timestamped event belongs to the pickup, not the
+    // new pass. The gesture queue may deliver the last pre-wrap frame after
+    // a keyboard event or the transport timer has already opened the take.
+    private func trackDirect(_ event: BeatEvent, at time: Double) -> Bool {
+        let id = event.hit.id
+        switch event.kind {
+        case .on: direct[id] = event.hit
+        case .move:
+            if direct[id] != nil || event.repeatAttack { direct[id] = event.hit }
+        case .off: direct[id] = nil
+        }
+        guard let punch, time <= punch.time else { return false }
+        if let i = take.prefix(punch.count).firstIndex(where: { $0.hit.id == id }) {
+            take.remove(at: i)
+            self.punch?.count -= 1
+            held[id] = nil
+        } else if time == punch.time {
+            return false
+        }
+        if let hit = direct[id] {
+            carry(hit, at: 0)
+            self.punch?.count += 1
+        }
+        return true
     }
 
     func play(at time: Double? = nil) {
@@ -332,6 +383,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
 
     private func start(at time: Double, beat: Double) {
         handoff = (false, false)
+        direct.removeAll(keepingCapacity: true)
         paused = false
         if armed {
             recording = true
@@ -388,6 +440,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         timer = nil
         if recording { finish(at: captureEnd) }
         handoff = (false, false)
+        direct.removeAll(keepingCapacity: true)
         let wasPlaying = playing
         // Preserve the absolute beat, including elapsed loop cycles. A
         // resumed MIDI sender must send Song Position + Continue at a wrap.
@@ -502,6 +555,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
 
     private func finish(at beat: Double) {
         recording = false
+        punch = nil
         guard !take.isEmpty else { return }
         for hit in held.values {
             take.append(BeatEvent(beat: max(take.last?.beat ?? 0, beat), kind: .off, hit: hit))
@@ -585,6 +639,14 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             if armed {
                 armed = false
                 recording = true
+                // Only a quantized overdub inherits held notes. Blank
+                // takes and generated Duet/Arp gates need a fresh onset.
+                if !takes.isEmpty {
+                    for id in direct.keys.sorted() {
+                        if let hit = direct[id] { carry(hit, at: take.count) }
+                    }
+                    punch = (anchor + Double(round * beats) * secondsPerBeat, take.count)
+                }
             }
             cycle = round
             next = 0
