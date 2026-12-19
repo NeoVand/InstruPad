@@ -10,6 +10,8 @@ InstruPad reads trackpad movements, shared Force Touch pressure and playing keys
 
 This information stays in the app’s local storage until you replace or delete it. We have no server copy.
 
+During **Fit touch** in the 3.5 preview, InstruPad holds the pressure trace in memory while you compare responses. Keeping a fit saves the three curve settings. The trace is discarded when fitting ends. As with other live playing, enabled MPE output can carry the notes and their expression to another MIDI app.
+
 The 3.5 preview keeps the working session and one local safety copy of your takes and mix. If a file becomes unreadable, InstruPad can keep its original bytes separately for recovery. These copies can contain the same recorded gestures as the working session.
 
 ## What you can share

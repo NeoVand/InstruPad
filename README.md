@@ -14,6 +14,8 @@ InstruPad is a native macOS instrument for an Apple trackpad and the Mac typing 
 
 ## Inside the 3.5 preview
 
+**Start with a note that fits your hand.** Press **? → Trackpad**, drag to choose your first note and click **Listen**. Follow a slide on Silk as both clicks add harmony. In Perform, press **⌥C**, make one slow swell and lift. Play with **←** and **→** to compare your original and fitted curves. **⌥C** keeps the fit. **C** cancels. [Watch the same phrase on both curves · 20 seconds](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/SilkPressure.mp4) · [Tune your touch](Docs/Guide.md#tune-your-touch)
+
 **Save the performance, including the touch.** Press **⌘S** to keep a playable .instrupad file with your takes, synth settings, recorded expression and mix. Open it with **⌘O**. Try a new sound while paused, restore a take with **⇧⌘Z**, or share the mix as a stereo WAV with **⌘E**. If you clear a loop by mistake, look under **Loop → Open Safety Copy…**. [Recording guide](Docs/Guide.md#save-and-reopen-a-performance)
 
 **Play over your own backing.** Press **⌘T** to mix individual takes. Mute the melody and play your own, solo a pair of parts or pin one to a different synth while the loop runs. In Perform the same shortcut puts the mixer on the arrow keys. [Hear four mixes of Harbor Lights](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Audio/HarborLights.m4a) · [Try it with three editable takes](Docs/Guide.md#play-harbor-lights)
@@ -91,7 +93,7 @@ Listen for the top note, then the middle, then the bass. In the first three seco
 
 | Gesture | What you hear |
 | --- | --- |
-| Land softly, then add weight | A quiet attack grows into a sustained note. Calibrate the light and full levels with **Q** and **W** in Perform. |
+| Land softly, then add weight | A quiet attack grows into a sustained note. Set light and full manually with **Q** and **W**, or fit a slow press with **⌥C** in the 3.5 preview. |
 | Slide across several lanes | **Guided** connects the acoustic instruments in one breath or bow. **Snap** starts a fresh attack on every new note. |
 | Relax, then press quickly in place | Press **Y** to enable pressure repeats. Try **Driftwood** and alternate two fingertips without lifting. Hold **B** to keep a tremolo on one pitch. |
 | Press deeper, then relax | Continuous aftertouch opens the harmonics of Undertow, draws out a bowed or reedy tone, or brings back the resonance of a fading pluck. |

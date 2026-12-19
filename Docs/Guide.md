@@ -8,7 +8,9 @@ Open the app in Finder or run `open dist/InstruPad.app` after [building](#build)
 
 ## Explore the 3.5 preview
 
-Open the **graduation cap** or press **?**. Eleven illustrated lessons cover first notes through MIDI sync. Start with the [Low Sun walkthrough](../Docs/Video/LowSun.mp4) to hear the new voices together.
+Click the **graduation cap** or press **?**. The eleven illustrated lessons start with a single finger and go through MIDI sync. On **Trackpad**, drag to choose your first note and click **Listen**. Follow the dot on Silk. It slides two notes, returns and holds as the first click brings in Body and the second adds Air. The example uses your key and scale. It plays locally, outside your loop and MIDI output.
+
+Choose **Fit touch** to [tune the pressure range](#tune-your-touch) or go to **Mac keys** to add chords. Watch the [Low Sun walkthrough](../Docs/Video/LowSun.mp4) to hear the new voices together.
 
 **Build a sound.** Click the big instrument name, then choose **Electric keys → Beach Bum**. The sound browser switches the whole mix. Clicking an individual layer name changes just that part. There are 66 new recipes across Twin Prism, E Piano, Organ, Wavetable, Axis, Dissolve, Hard Sync, Simple and Bandpasser. These native models adapt the OP-XY Agent synthesis approach for per-note expression. The 16 original performances are under **Originals**.
 
@@ -298,7 +300,24 @@ The **checked shield** beside Controls means the system gesture filter is active
 
 ## Tune your touch
 
-Press **C** for the pressure curve or click **Calibrate** under Pressure. **Gentle** is the new default, including when opening a 1.3 session. Try **Balanced** for more presence at medium pressure or **Linear** to hear the full sensor range directly. The old single sensitivity setting is replaced by this curve. Your calibration is saved with the session and applies across sounds.
+### Fit one slow press
+
+[Watch Silk Pressure · 20 seconds](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/SilkPressure.mp4)
+
+Listen for the lower part at **0:05** and **0:15**. The first pass uses Gentle. At **0:10** the same four bars start again with the fitted curve. Both passes use the same simulated finger positions, timing, pressure and master volume. The ribbons below the panel show each note’s calibrated level.
+
+1. Press **⌥C** or choose **Fit touch** in the Trackpad lesson. If you have the pointer, press **Return** to enter Perform. Finish or disarm recording first.
+2. Rest one finger lightly. Take a second or two to press up to your strongest comfortable playing pressure. Hold briefly, then lift. With **Shared input**, press through the first click so the Mac can report the change in pressure.
+3. Play the same phrase twice. Press **←** for your original response and **→** for the fitted one. The solid line follows the curve you hear. The dots show each contact. Use **[** or **]** to fine-tune the proposed sensitivity, or **↓** to measure another press.
+4. **⌥C** keeps the fitted curve, even if you last listened to Original. **C** cancels. You can also press **Return** and click the comparison buttons. Starting a recording cancels an unconfirmed fit.
+
+![The pressure fit editor comparing two curves with a contact at 55 percent and a fitted level of 42 percent.](Images/pressure-fit.png)
+
+The fit uses your resting pressure, the sustained peak and the way you build pressure between them. It leaves a little room at the top when the sensor allows it. A quick tap or an extra finger can trigger a retry. Lift all fingers and try again. If pressure stays fixed, use the manual controls below. The trace stays in memory during fitting. Only the accepted curve goes into your settings. A recorded note keeps the level you played.
+
+### Adjust by hand
+
+Press **C** or click **Calibrate** under Pressure. **Gentle** opens slowly on enhanced input. The Store build starts with **Balanced** for more presence at medium pressure. Choose **Linear** to hear the full sensor range directly. Your saved calibration applies across sounds.
 
 1. In **Perform**, rest one finger as lightly as you would at the start of a phrase and tap **Q**. The pressure graph opens automatically.
 2. Press as firmly as you would like to play and tap **W**. That pressure now reaches full level. Ease off without lifting.
@@ -364,6 +383,7 @@ Gesture time covers the performance queue, neural prediction and synth submissio
 | Esc | Silence voices and effects, stop playback and restore the pointer. Press again to exit full screen. |
 | Trackpad | Horizontal pitch, vertical tone, contact intensity for dynamics. Click and drag the waves to audition in a window. |
 | C | Show or hide the pressure curve. With the panel open, 0 resets to Gentle. |
+| ⌥C | Fit a single slow press. Compare with ← / →, retry with ↓, keep with ⌥C or cancel with C. |
 | Q / W | In Perform, set light and full pressure using one finger. In Controls, open the curve and show instructions. |
 | [ / ] | Reduce or increase pressure sensitivity by five percentage points. |
 | U / T / N | Load Undertow, cycle neural profile or toggle neural sound on live touches. |

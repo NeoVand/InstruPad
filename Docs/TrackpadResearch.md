@@ -22,6 +22,14 @@ In the direct build, enable enhanced input and Neural, try **Tide → Glass** wi
 
 [ContactResponse](../Sources/Instrument/Neural.swift) learns a neutral axis over the first 40 ms of reliable contact. The fitted direction wraps every 180°, so the filter averages the doubled angle and gives elongated contacts more weight. A 4° dead zone rejects jitter. A 32 ms smoother follows the turn, then relaxes when the axis disappears for more than 55 ms. The extra spectral blend leaves the pressure envelope, layer weights and note pitch alone. These are musical tuning choices, independent of hardware calibration.
 
+## Fit the range to a player
+
+[PressureFit](../Sources/Instrument/PressureFit.swift) listens to the click owner’s original normalized load, before the existing curve, tremolo protection and timbre expansion. One press needs one continuous contact identity. A second finger, sensor fallback or changing to recording stops the current attempt. The gesture queue passes timestamps and loads to the calibration panel after submitting the sound. It skips collecting a trace during ordinary playing.
+
+[PressureSwell](../Sources/Instrument/PressureSwell.swift) filters isolated spikes and gives equal time intervals equal weight, even if the callback rate increases around a click. It estimates a resting level and a sustained peak, then uses mid-press travel to make a small adjustment to the curve. AppKit’s fixed initial value gives little information about the lightest part of a stroke. The guide asks the player to cross the first click on that path. The player can hear the proposed change before saving it.
+
+The [repeatable audio check](../Tests/InstrumentTests/PressureFitAudioTests.swift) uses 120 Hz simulated contacts. Run `PAD_FIT_AUDIO=1 swift test -c release --filter PressureFitAudioTests`. Compare `.build/Fit-Original.wav` and `.build/Fit-Personal.wav` at the same playback volume. Also run the physical checks below with both input sources.
+
 ## What the demos teach
 
 - [AudioSwift](https://audioswiftapp.com/) separates performance from ordinary pointing. [OpenMultitouch Externals](https://www.ostinsolo.co.uk/devices/OpenMultitouch-Externals) combines fingertip area with available pressure for MPE. Use independent contact histories, with sensitivity learned from the player’s own light and firm touches.
