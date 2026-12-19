@@ -19,9 +19,14 @@ enum Bounce {
         let frames = Int(length)
         buffer.frameLength = buffer.frameCapacity
         let synth = Synth(rate: rate)
-        rsSet(synth.ptr, parameters)
+        var controls = parameters
+        controls.bpm = Float(bpm)
+        rsSet(synth.ptr, controls)
 
         func pass() {
+            // Restart shared modulation with the notes. Leave echoes and
+            // release tails from the warm-up pass intact.
+            rsGrid(synth.ptr, 0)
             var cursor = 0
             func render(to end: Int) {
                 guard end > cursor else { return }

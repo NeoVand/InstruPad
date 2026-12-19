@@ -258,6 +258,7 @@ enum InputID: Hashable {
     var preset: Int { Scene.library.firstIndex(where: { $0.name == scene.name }) ?? 0 }
     var starred: Bool { favorites.contains(scene) }
     var peak: Double { Double(rsPeak(ptr)) }
+    var gridBeat: Double { rsGridBeat(ptr) }
 
     init(discoveryDefaults: UserDefaults = .standard) {
         self.discoveryDefaults = discoveryDefaults
@@ -273,6 +274,10 @@ enum InputID: Hashable {
         player.onFrame = { [weak self] in self?.mirror($0, $1) }
         loop.onFirstReplay = { [weak self] duet, arp in
             self?.player.firstReplay(duetRecorded: duet, arpRecorded: arp)
+        }
+        loop.onArm = { [weak self] armed in
+            guard let self else { return }
+            self.player.primeGrid(armed && !self.loop.playing && !self.loop.followsClock)
         }
         loop.startTempo = { [weak self] in self?.latchedTempo.map { Int($0.rounded()) } }
         loop.onTransport = { [weak self] clock in
@@ -772,8 +777,15 @@ enum InputID: Hashable {
     }
     private func sound(_ hit: Hit, _ kind: BeatEvent.Kind) {
         let event = BeatEvent(beat: 0, kind: kind, hit: hit)
-        perform(event, on: ptr)
-        loop.record(event)
+        // Position the shared LFO before the first keyboard attack, even
+        // if the audio thread drains commands during this downbeat.
+        if loop.armed && !loop.playing && kind == .on {
+            loop.record(event)
+            perform(event, on: ptr)
+        } else {
+            perform(event, on: ptr)
+            loop.record(event)
+        }
     }
     private func configure(seed: Int? = nil, stop: Bool = false) {
         player.configure(

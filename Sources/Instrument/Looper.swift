@@ -127,8 +127,15 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     var bpm = 96 {
         didSet {
             guard bpm != oldValue && !clockEdit else { return }
-            if playing { anchor = now - current * secondsPerBeat }
+            if playing {
+                // The dial can move between timer callbacks. Finish that
+                // fraction of a beat at the old rate before retiming.
+                let stamp = now
+                current = max(current, (stamp - anchor) * Double(oldValue) / 60)
+                anchor = stamp - current * secondsPerBeat
+            }
             onTransport(transport)
+            if playing { rsGrid(ptr, position) }
         }
     }
     var bars = 4 {
@@ -138,7 +145,9 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     var playing = false
     private(set) var paused = false
     var recording = false
-    var armed = false
+    var armed = false {
+        didSet { if armed != oldValue { onArm(armed) } }
+    }
     var followsClock = false {
         didSet {
             guard oldValue != followsClock else { return }
@@ -197,6 +206,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         }
     }
     @ObservationIgnored var onSave: () -> Void = {}
+    @ObservationIgnored var onArm: (Bool) -> Void = { _ in }
     @ObservationIgnored var onTransport: (FlowTransport) -> Void = { _ in }
     @ObservationIgnored var startTempo: () -> Int? = { nil }
     @ObservationIgnored var onFirstReplay: (_ duet: Bool, _ arp: Bool) -> Void = { _, _ in }
@@ -310,6 +320,12 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             if changed || abs(origin - anchor) > 0.001 {
                 anchor = origin
                 onTransport(transport)
+                // A timestamped F8 can arrive late. Move the modulation
+                // grid to its current phase without replaying any notes or
+                // dipping back into a cycle that already finished.
+                let corrected = beat.position + max(0, now - beat.time) / secondsPerBeat
+                let phase = max(Double(cycle * beats), corrected)
+                rsGrid(ptr, phase.truncatingRemainder(dividingBy: Double(beats)))
             }
         }
     }
@@ -328,6 +344,12 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         lastTick = beat == beat.rounded(.down) ? -1 : Int(beat)
         anchor = time - beat * secondsPerBeat
         let offset = beat.truncatingRemainder(dividingBy: Double(beats))
+        // Let the gesture queue give up its free-running clock first. The
+        // shared phase must reach the synth before any chased or new notes.
+        playing = true
+        onTransport(transport)
+        guard playing else { return }
+        rsGrid(ptr, offset)
         if offset > 0 {
             // Chase only voices held across Continue. A long rest or a seek
             // must not issue a burst of past attacks or pressure moves.
@@ -345,8 +367,6 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
                 perform(event, on: ptr)
             }
         }
-        playing = true
-        onTransport(transport)
         let timer = Timer(timeInterval: 0.003, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
@@ -568,6 +588,9 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             }
             cycle = round
             next = 0
+            // Dotted periods do not necessarily divide the loop length.
+            // Re-enter at the local beat, including timer overshoot.
+            rsGrid(ptr, position)
             // Consume before notifying: releasing live gates may synchronously
             // send note-offs back to the recorder on this same downbeat.
             let parts = handoff

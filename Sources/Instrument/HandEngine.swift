@@ -344,6 +344,10 @@ final class HandPipeline: @unchecked Sendable {
     private var arpClock: DispatchSourceTimer?
     private var arpDeadline = 0.0
     private var arpBeat: LatchedBeat?
+    private var layerBeat: LatchedBeat?
+    private var gridPrimed = false
+    // Main thread only. Do not block F8 corrections on the gesture queue.
+    private var hadTransport = false
     private var keys: [Hit] = []
     // The local instrument can free-run with no anchor. An idle MIDI
     // follower must keep sensing every contact but wait to generate notes.
@@ -492,8 +496,20 @@ final class HandPipeline: @unchecked Sendable {
 
     // Stop/tempo notifications can originate inside the main thread's
     // recording callback. Publish to a later drain, never re-enter it.
+    // The first touch reaches the audio thread before its copy reaches
+    // the main-thread recorder. Give that attack the same phase as replay.
+    func primeGrid(_ armed: Bool) {
+        q.sync { gridPrimed = armed }
+    }
+
     func transportChanged(_ snapshot: FlowTransport, following: Bool, seek: Bool = false,
                           setTempo: Bool = false, firstTake: Bool = false) {
+        if snapshot.anchor != nil && !hadTransport {
+            // Drain any earlier free Arp/Latch commands before Looper
+            // publishes its own phase. Further F8 updates stay asynchronous.
+            q.sync { transport = snapshot }
+        }
+        hadTransport = snapshot.anchor != nil
         q.async {
             self.transport = snapshot
             self.waitingForClock = following && snapshot.anchor == nil
@@ -571,9 +587,15 @@ final class HandPipeline: @unchecked Sendable {
         // A child clock must not feed back into FlowEngine.configure.
         // An anchor there means a new external transport, which ends a latch.
         arpBeat = waitingForClock ? nil : duet.latchedBeat
+        let starts = !arp.running || mode.source != arp.settings.source
         let events = arp.update(mode, transport: arpBeat?.transport ?? transport, exactBPM: arpBeat?.bpm,
                                 sources: input, layers: engine.config.layers, blend: engine.config.blend,
                                 at: stamp, serial: &engine.serial)
+        // A free run starts a fresh phrase. Keep its beat across new notes,
+        // rate changes and swing edits, even in the gap between gates.
+        if starts && arp.running && arpBeat == nil && transport.anchor == nil && !gridPrimed {
+            rsGrid(output.synth.ptr, 0)
+        }
         publish(events, at: stamp, isArp: true)
         scheduleArp()
     }
@@ -702,7 +724,20 @@ final class HandPipeline: @unchecked Sendable {
         // A release between gates has no note off, but still clears the score.
         let clearArp = isArp && !arp.running && arpClock != nil
         guard !events.isEmpty || engine.config.pedal || meter != nil || clearArp else { return }
-        if !contactsOnly { for e in events { perform(e, on: output.synth.ptr) } }
+        if let meter, layerBeat != meter.grid {
+            layerBeat = meter.grid
+            if let beat = layerBeat, transport.anchor == nil && !waitingForClock && !gridPrimed {
+                rsGrid(output.synth.ptr, beat.meter(at: time).beat)
+            }
+        }
+        if !contactsOnly {
+            if gridPrimed && !waitingForClock && transport.anchor == nil &&
+                events.contains(where: { $0.hit.flowPart == nil && ($0.kind == .on || $0.repeatAttack) }) {
+                rsGrid(output.synth.ptr, 0)
+                gridPrimed = false
+            }
+            for e in events { perform(e, on: output.synth.ptr) }
+        }
         let notify = pending.isEmpty
         pending.append(Change(time: time, events: events, meter: meter, contactsOnly: contactsOnly,
                               isArp: isArp, arpStep: isArp ? arp.playhead : nil,
