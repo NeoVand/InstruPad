@@ -184,8 +184,20 @@ enum InputID: Hashable {
     var splitOctaves = false {
         didSet { if oldValue != splitOctaves { configure() } }
     }
+    @ObservationIgnored private var beforeStrum = PitchMode.guided
+
+    func toggleStrum() {
+        keymap.mode = keymap.mode == .strum ? beforeStrum : .strum
+    }
+
     var keymap = Keymap() {
         didSet {
+            if oldValue.mode != .strum && keymap.mode == .strum { beforeStrum = oldValue.mode }
+            if keymap.changesOnlyStroke(from: oldValue) {
+                configure()
+                loop.revoice(keymap)
+                return
+            }
             if oldValue.root != keymap.root || oldValue.scale != keymap.scale || oldValue.mode != keymap.mode {
                 release()
                 loop.revoice(keymap)

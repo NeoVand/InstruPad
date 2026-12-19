@@ -60,6 +60,13 @@ struct Keymap: Equatable, Codable {
     var octave = 0
     var scale = Scale.majorPent
     var mode = PitchMode.guided
+    /// Switching from Guided to Strum changes the next crossing without
+    /// dropping a held chord or resetting the accompaniment clock.
+    func changesOnlyStroke(from old: Self) -> Bool {
+        mode != old.mode && mode.stepped && old.mode.stepped &&
+            scale == old.scale && root == old.root && octave == old.octave
+    }
+
     var count: Int { Self.keys.count }
     var start: Int { 48 + root + 12 * octave }
 

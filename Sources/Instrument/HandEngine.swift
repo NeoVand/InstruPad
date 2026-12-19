@@ -239,6 +239,12 @@ struct HandEngine {
                 continue
             }
             var hit = v.hit
+            if let old = hit.source, map.changesOnlyStroke(from: old) {
+                hit.source = map
+                hit.stringGain = nil
+                hit.ring = nil
+                v.brush = map.mode == .strum ? StringBrush(f, at: time) : nil
+            }
             if let touch {
                 let load = model.stabilizedLoad(f.id) ?? touch.input
                 let target = settings.aftertouch.amount(load, deep: f.id == owner ? f.deepPress : 0)

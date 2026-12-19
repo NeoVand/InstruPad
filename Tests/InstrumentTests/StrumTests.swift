@@ -114,6 +114,33 @@ final class StrumTests: XCTestCase {
         XCTAssertNil(brush.frame([right], at: 0.3).first?.hit.ring)
     }
 
+    @MainActor func testChangePickMidPhraseKeepsTheFingerChordAndPreviousMode() throws {
+        let s = Studio()
+        s.loop.onSave = {}
+        defer { s.panic() }
+        s.keymap.mode = .snap
+        let key = PlayingKeys.chords[0]
+        XCTAssertTrue(s.playKey(key, down: true))
+        let chord = Set(s.hits.values.map(\.id))
+        XCTAssertEqual(chord.count, 3)
+        s.contact(.mouse, x: map.center(2), y: 0.75, pressure: 0.72)
+        let voice = try XCTUnwrap(s.hits[.mouse])
+        s.toggleStrum()
+        XCTAssertEqual(s.keymap.mode, .strum)
+        XCTAssertTrue(chord.isSubset(of: Set(s.hits.values.map(\.id))))
+        XCTAssertEqual(s.hits[.mouse]?.id, voice.id)
+        XCTAssertNil(s.hits[.mouse]?.strikes)
+        s.contact(.mouse, x: map.center(3), y: 0.75, pressure: 0.72)
+        XCTAssertNotNil(s.hits[.mouse]?.ring)
+        s.toggleStrum()
+        XCTAssertEqual(s.keymap.mode, .snap)
+        XCTAssertNil(s.hits[.mouse]?.ring)
+        XCTAssertNil(s.hits[.mouse]?.stringGain)
+        XCTAssertEqual(s.hits[.mouse]?.id, voice.id)
+        XCTAssertTrue(s.playKey(key, down: false))
+        XCTAssertEqual(s.hits.count, 1)
+    }
+
     @MainActor func testFirstCrossingAfterArmBeginsTakeWithANewGate() throws {
         let synth = try XCTUnwrap(rsCreate(48_000))
         defer { rsDestroy(synth) }

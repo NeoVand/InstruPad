@@ -367,11 +367,12 @@ struct FlowEngine {
         -> [BeatEvent]
     {
         let old = settings
-        let restart = map != self.map || (transport.anchor == nil) != (self.transport.anchor == nil)
+        let newTuning = map != self.map && !map.changesOnlyStroke(from: self.map)
+        let restart = newTuning || (transport.anchor == nil) != (self.transport.anchor == nil)
         let resetClock = setTempo || transport.bpm != self.transport.bpm || !new.latch && new.follow != old.follow
         self.transport = transport
         settings = new
-        if map != self.map { music = FlowHarmony() }
+        if newTuning { music = FlowHarmony() }
         self.map = map
         if !new.enabled || restart || new.fill <= 0 || new.mix <= 0 {
             return stop()

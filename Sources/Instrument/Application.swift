@@ -351,6 +351,10 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             return true
         }
+        if down, modifiers == .option, code == 1 {
+            if !event.isARepeat { studio.toggleStrum() }
+            return true
+        }
         if down, modifiers == .option, code == 0 {
             if !event.isARepeat { studio.arp.enabled.toggle() }
             return true

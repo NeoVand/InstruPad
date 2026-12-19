@@ -161,7 +161,7 @@ extension PitchMode {
         case .glide: return "Slide continuously between lanes"
         case .snap: return "Step directly to each scale tone"
         case .free: return "Move freely across the pitch range"
-        case .strum: return "Brush the strings · 1–7 favor chord tones"
+        case .strum: return "Brush strings · hold 1–7 for chords    ⌥S"
         }
     }
 }
