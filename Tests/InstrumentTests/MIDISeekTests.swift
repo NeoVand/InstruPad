@@ -10,7 +10,7 @@ final class MIDISeekTests: XCTestCase {
 
     private func instrument(source: ArpSource = .touch) throws -> Studio {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
-        let studio = Studio(discoveryDefaults: defaults)
+        let studio = Studio(preferences: defaults)
         studio.loop.onSave = {}
         studio.arp = ArpSettings(enabled: true, source: source, rate: .quarter, hold: true, gate: 1, swing: 0)
         studio.flow = FlowSettings(enabled: true, voice: .ambient, latch: true)

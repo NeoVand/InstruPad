@@ -7,7 +7,7 @@ import XCTest
 final class ReplayPlayerTests: XCTestCase {
     private let finger = PadFinger(id: 58, x: 0.6, y: 0.73, pressure: 0.78)
     private func instrument() throws -> Studio {
-        let studio = Studio(discoveryDefaults: try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)))
+        let studio = Studio(preferences: try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)))
         studio.loop.onSave = {}
         studio.loop.bpm = 60
         studio.flow = FlowSettings(enabled: true, voice: .drums, latch: true)

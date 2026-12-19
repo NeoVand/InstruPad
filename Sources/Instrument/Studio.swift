@@ -150,7 +150,8 @@ enum InputID: Hashable {
     private var ahead = [Scene]()
     private var auditionTimer: Timer?
     private var auditionHand = HandEngine()
-    private let discoveryDefaults: UserDefaults
+    private let preferences: UserDefaults
+    private let loopFile: URL
     private static let trainingKey = "discovery.v1"
     var canGoBack: Bool { !comparison.isEmpty }
     var canGoForward: Bool { !ahead.isEmpty }
@@ -260,13 +261,14 @@ enum InputID: Hashable {
     var peak: Double { Double(rsPeak(ptr)) }
     var gridBeat: Double { rsGridBeat(ptr) }
 
-    init(discoveryDefaults: UserDefaults = .standard) {
-        self.discoveryDefaults = discoveryDefaults
+    init(preferences: UserDefaults = .standard, loopFile: URL? = nil) {
+        self.preferences = preferences
+        self.loopFile = loopFile ?? Self.defaultLoopFile
         let output = Output()
         audio = output
         player = HandPipeline(output)
         loop = Looper(ptr: output.synth.ptr)
-        if let data = discoveryDefaults.data(forKey: Self.trainingKey),
+        if let data = preferences.data(forKey: Self.trainingKey),
             let saved = try? JSONDecoder().decode(Discovery.self, from: data)
         {
             discovery = saved
@@ -315,7 +317,7 @@ enum InputID: Hashable {
     }
 
     func load() {
-        let prefs = UserDefaults.standard
+        let prefs = preferences
         var instruments: [PlaybackSound]?
         if let data = prefs.data(forKey: "sounds"),
             let stored = try? JSONDecoder().decode([Scene].self, from: data)
@@ -380,7 +382,7 @@ enum InputID: Hashable {
     private struct Recording: Codable {
         var bars: Int, takes: [[BeatEvent]]
     }
-    private var loopFile: URL {
+    private static var defaultLoopFile: URL {
         #if APP_STORE
         // The store has a private container, separate from the direct build.
         let name = "InstruPad-Store"
@@ -432,7 +434,7 @@ enum InputID: Hashable {
             pressureCurve: pressureCurve,
             instruments: loop.instruments, mpeRoute: mpeRoute, echoBypassed: echoBypassed, flow: flow, arp: arp, chordMix: chordMix,
             splitOctaves: splitOctaves, haptics: haptics)
-        UserDefaults.standard.set(try? JSONEncoder().encode(settings), forKey: "session")
+        preferences.set(try? JSONEncoder().encode(settings), forKey: "session")
     }
     private let disk = DispatchQueue(label: "music.instrupad.save", qos: .utility)
     // Share the serial disk queue with autosave so a normal quit waits for
@@ -490,7 +492,7 @@ enum InputID: Hashable {
 
     func favorite() {
         if starred { favorites.removeAll { $0 == scene } } else { favorites.append(scene) }
-        UserDefaults.standard.set(try? JSONEncoder().encode(favorites), forKey: "sounds")
+        preferences.set(try? JSONEncoder().encode(favorites), forKey: "sounds")
     }
     func apply() {
         appliedBPM = liveBPM
@@ -623,7 +625,7 @@ enum InputID: Hashable {
             capturing = false
         } else {
             #if !APP_STORE
-            if !UserDefaults.standard.bool(forKey: "gestureLockExplained") && !AXIsProcessTrusted() {
+            if !preferences.bool(forKey: "gestureLockExplained") && !AXIsProcessTrusted() {
                 showGestureSetup(beforePlaying: true)
                 return
             }
@@ -640,11 +642,11 @@ enum InputID: Hashable {
         alert.beginSheetModal(for: window) { [weak self] reply in
             guard !trusted, let self else { return }
             if reply == .alertFirstButtonReturn {
-                UserDefaults.standard.set(true, forKey: "gestureLockExplained")
+                preferences.set(true, forKey: "gestureLockExplained")
                 let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
                 _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
             } else if beforePlaying && reply == .alertSecondButtonReturn {
-                UserDefaults.standard.set(true, forKey: "gestureLockExplained")
+                preferences.set(true, forKey: "gestureLockExplained")
                 if self.fullscreen { self.capturing = true }
             }
         }
@@ -975,7 +977,7 @@ extension Studio {
 
     private func saveDiscovery() {
         if let data = try? JSONEncoder().encode(discovery) {
-            discoveryDefaults.set(data, forKey: Self.trainingKey)
+            preferences.set(data, forKey: Self.trainingKey)
         }
     }
 

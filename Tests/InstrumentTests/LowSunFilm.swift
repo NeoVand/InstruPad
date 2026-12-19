@@ -51,7 +51,7 @@ final class LowSunFilm {
     func render(_ events: [BeatEvent], bpm: Int, audio: AVAudioPCMBuffer, url: URL, stills: Bool) throws {
         _ = NSApplication.shared
         let isolated = try XCTUnwrap(UserDefaults(suiteName: "LowSun." + UUID().uuidString))
-        let studio = Studio(discoveryDefaults: isolated)
+        let studio = Studio(preferences: isolated)
         studio.loop.onSave = {}
         studio.keymap = map
         let melody = events.filter { $0.hit.input == .pad }

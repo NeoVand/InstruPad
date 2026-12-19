@@ -15,7 +15,7 @@ final class DuetFilmTests: XCTestCase {
         let mode = ProcessInfo.processInfo.environment["PAD_DUET_FILM"] ?? ""
 
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "SecondTide." + UUID().uuidString))
-        let studio = Studio(discoveryDefaults: defaults)
+        let studio = Studio(preferences: defaults)
         studio.loop.onSave = {}
         studio.loop.bars = 8
         studio.loop.bpm = 96

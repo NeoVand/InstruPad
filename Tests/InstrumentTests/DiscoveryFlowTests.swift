@@ -8,7 +8,7 @@ final class DiscoveryFlowTests: XCTestCase {
         let suite = "music.instrupad.test." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let studio = Studio(discoveryDefaults: defaults)
+        let studio = Studio(preferences: defaults)
         studio.audio.start(silent: true)
         let original = studio.scene
         studio.rateSound(true)
@@ -42,7 +42,7 @@ final class DiscoveryFlowTests: XCTestCase {
         let suite = "music.instrupad.test." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let studio = Studio(discoveryDefaults: defaults)
+        let studio = Studio(preferences: defaults)
         studio.audio.start(silent: true)
         let original = studio.scene
         studio.showingPressure = true
@@ -78,7 +78,7 @@ final class DiscoveryFlowTests: XCTestCase {
         XCTAssertTrue(studio.hits.isEmpty)
         XCTAssertFalse(studio.midi.active)
         XCTAssertEqual(studio.loop.count, 0)
-        let restored = Studio(discoveryDefaults: defaults)
+        let restored = Studio(preferences: defaults)
         XCTAssertEqual(restored.discovery.count, 2)
         XCTAssertEqual(restored.discovery.rating(selection), true)
         XCTAssertEqual(restored.discovery.rating(original), false)
