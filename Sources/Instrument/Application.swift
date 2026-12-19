@@ -20,6 +20,51 @@ import SwiftUI
             try TimingProbe.run()
             return
         }
+        if let index = args.firstIndex(of: "--render-band"), index + 1 < args.count {
+            func value(_ key: String) -> String? {
+                guard let i = args.firstIndex(of: key), i + 1 < args.count else { return nil }
+                return args[i + 1]
+            }
+            let voice = FlowVoice(rawValue: value("--voice") ?? "") ?? .drums
+            let style = FlowStyle(rawValue: value("--style") ?? "") ?? .ripple
+            let mix = unit(Double(value("--mix") ?? "") ?? 0.60)
+            let score = EnsembleStudy.score(voice: voice, style: style, mix: mix, chords: args.contains("--chords"))
+            var controls = Scene.silk.parameters(bpm: EnsembleStudy.bpm, volume: 0.82)
+            controls.duet = Float(mix)
+            if let level = value("--chord-mix").flatMap(Double.init) { controls.chords = Float(unit(level)) }
+            if args.contains("--notes") {
+                for e in score where e.kind == .on {
+                    print(String(format: "%.2f", e.beat), e.hit.flowPart?.rawValue ?? "human",
+                          e.hit.layers.first?.name ?? "", noteName(Int(e.hit.pitch)))
+                }
+            }
+            let events = args.contains("--solo") ? score.filter { $0.hit.flowPart != nil } : score
+            try Bounce.write(events, beats: EnsembleStudy.beats, bpm: EnsembleStudy.bpm, parameters: controls,
+                             to: URL(fileURLWithPath: args[index + 1]))
+            return
+        }
+        if let index = args.firstIndex(of: "--render-depth"), index + 1 < args.count {
+            let scene = args.contains("--piano") ? Scene.stillwater : args.contains("--undertow") ? .undertow : .silk
+            try DepthStudy.render(scene: scene, steps: args.contains("--steps"),
+                                  to: URL(fileURLWithPath: args[index + 1]))
+            return
+        }
+        if let index = args.firstIndex(of: "--render-duet"), index + 1 < args.count {
+            let piano = args.contains("--piano")
+            let score = Bounce.duetStudy(
+                bypass: args.contains("--bypass"), piano: piano, follow: args.contains("--follow"))
+            let scene = piano ? Scene.stillwater : (Scene.library.first { $0.name == "Rosin & Air" } ?? .undertow)
+            if args.contains("--notes") {
+                for event in score where event.kind == .on {
+                    let hit = event.hit
+                    let label = hit.flowPart?.rawValue ?? "lead"
+                    print(String(format: "%.2f", event.beat), label, noteName(Int(hit.pitch)), hit.layers[0].gain)
+                }
+            }
+            try Bounce.write(score, beats: 32, bpm: 92, parameters: scene.parameters(bpm: 92, volume: 0.80),
+                             to: URL(fileURLWithPath: args[index + 1]))
+            return
+        }
         if let index = args.firstIndex(of: "--render-sea-glass"), index + 1 < args.count {
             try Bounce.write(
                 Bounce.seaGlassStudy(), beats: 16, bpm: 96,
@@ -108,6 +153,23 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         studio.window = window
         studio.pad = pad
         studio.load()
+        #if !APP_STORE
+        if CommandLine.arguments.contains("--octave-split") { studio.splitOctaves = true }
+        if CommandLine.arguments.contains("--silk") {
+            studio.select(.silk)
+            studio.flow.enabled = false
+            studio.showingDuet = false
+        }
+        if CommandLine.arguments.contains("--stillwater") {
+            studio.select(.stillwater)
+        }
+        if CommandLine.arguments.contains("--duet") {
+            if let i = CommandLine.arguments.firstIndex(of: "--voice"), i + 1 < CommandLine.arguments.count,
+                let voice = FlowVoice(rawValue: CommandLine.arguments[i + 1]) { studio.flow.voice = voice }
+            studio.flow.enabled = true
+            studio.showingDuet = true
+        }
+        #endif
         let deck = NSHostingView(rootView: Deck(s: studio))
         deck.sizingOptions = []
         for view in [deck, pad] as [NSView] {
@@ -115,6 +177,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
             view.autoresizingMask = [.width, .height]
             content.addSubview(view)
         }
+        pad.onSuspend = { [weak self] in self?.studio.release() }
         pad.onSensorFrame = { [weak player = studio.player] in player?.submit($0) }
         #if !APP_STORE
         pad.onRawInputChanged = { [weak self] in self?.studio.rawActive = $0 }
@@ -218,6 +281,21 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let down = event.type == .keyDown
         studio.bendFree = event.modifierFlags.contains(.shift)
         if event.type == .flagsChanged { return false }
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option])
+        if down, modifiers == .option, code == 0 {
+            if !event.isARepeat { studio.arp.enabled.toggle() }
+            return true
+        }
+        if down, modifiers == .option, code == 124 {
+            if !event.isARepeat { studio.createDiscovery() }
+            return true
+        }
+        if down, modifiers.isEmpty, studio.capturing,
+            studio.handleLiveKey(code, repeating: event.isARepeat) { return true }
+        if down, modifiers == .option, code == 125 || code == 126 {
+            studio.chordMix = unit((studio.chordMix * 100 + (code == 126 ? 5 : -5)).rounded() / 100)
+            return true
+        }
         if down && !event.modifierFlags.intersection([.command, .control, .option]).isEmpty { return false }
         if event.isARepeat { return true }
         // Physical US home-row positions remain playable on other input layouts.
@@ -236,6 +314,13 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case 34: studio.toggleDiscovery()  // I
         case 9 where studio.discovering: studio.audition()  // V
         case 24 where studio.discovering, 27 where studio.discovering: studio.rateSound(code == 24)
+        case 9: studio.neural.lfoSource = studio.neural.lfoSource.next  // V outside Discover
+        case 50: studio.toggleLatch()
+        case 28: studio.toggleDuet()  // 8
+        case 25: studio.cycleDuet()  // 9
+        case 24 where studio.flow.enabled, 27 where studio.flow.enabled:
+            studio.flow.fill = unit((studio.flow.fill * 100 + (code == 24 ? 10 : -10)).rounded() / 100)
+            studio.showingDuet = true
         case 8: studio.togglePressure()  // C
         #if !APP_STORE
         case 16: studio.neural.pressureRepeats.enabled.toggle()  // Y
@@ -249,12 +334,18 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
             studio.pressureCurve = .gentle
             studio.editingAftertouch = false
             studio.calibrationHint = nil
+        case 29:
+            let voices = FlowVoice.allCases
+            studio.flow.voice = voices[((voices.firstIndex(of: studio.flow.voice) ?? 0) + 1) % voices.count]
+            studio.flow.enabled = true
+            studio.showingDuet = true
         case 53:
             let performing = studio.capturing
             studio.showingPressure = false
             studio.capturing = false
             studio.panic()
             if studio.fullscreen && !performing { window.toggleFullScreen(nil) }
+        case 42: studio.splitOctaves.toggle()  // Backslash
         case 6: studio.octave(-1)
         case 7: studio.octave(1)
         case 123: studio.change(-1)

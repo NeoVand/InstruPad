@@ -66,7 +66,7 @@ struct NoteGuide {
 extension Scale {
     /// Semitones above the tonic, with the harmonic root first. The seven
     /// buttons include alternate colors on scales with fewer than seven notes.
-    fileprivate func harmony(_ i: Int) -> [Int] {
+    func harmony(_ i: Int) -> [Int] {
         switch self {
         case .majorPent:
             // In C: C, D7sus4, Em7(no5), Gsus2, Am7, Cadd9, D7sus2.
@@ -98,6 +98,18 @@ extension Scale {
 }
 
 extension Keymap {
+    /// Chords can voice the bass below the keyboard or an inversion above it.
+    /// Prefer the exact pitch, folding only whole octaves into the visible range.
+    /// Chromatic has twelve degrees but the Mac keyboard row has eleven keys.
+    func chordLane(for pitch: Int) -> Int? {
+        let steps = scale.steps
+        let relative = pitch - start
+        let tone = (relative % 12 + 12) % 12
+        guard let degree = steps.firstIndex(of: tone), degree < count else { return nil }
+        let lastOctave = (count - 1 - degree) / steps.count
+        return degree + min(lastOctave, max(0, relative / 12)) * steps.count
+    }
+
     /// Search the three nearest octave placements for each voice. Start in
     /// root position, then allow inversions to keep common tones and small steps.
     func chord(_ index: Int, after previous: [Int] = []) -> [Int] {

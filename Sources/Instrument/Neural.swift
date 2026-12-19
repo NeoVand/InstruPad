@@ -36,6 +36,11 @@ struct NeuralSettings: Equatable, Codable {
     private(set) var bodyAmount: Double?
     private(set) var airAmount: Double?
     private(set) var routing: MotionRoute?
+    private(set) var oscillatorSource: MotionSource?
+    var lfoSource: MotionSource {
+        get { oscillatorSource ?? .hand }
+        set { oscillatorSource = newValue == .hand ? nil : newValue }
+    }
     private(set) var oscillatorDepth: Double?
     private(set) var oscillatorRate: MotionRate?
     private(set) var coast: Double?
@@ -110,6 +115,7 @@ struct NeuralSettings: Equatable, Codable {
 struct ClickLayers: Codable, Equatable {
     var stage: Int
     var body, air: Float
+    var harmony: DepthHarmony? = nil
 }
 
 /// Keep the actual predictions and modulation with the note for playback.
@@ -146,7 +152,8 @@ struct NeuralTone: Codable, Equatable {
             manual: stretchCents == nil ? (articulation?.vibratoMix ?? 0) : 1,
             bodyLayer: click?.body ?? 0, airLayer: click?.air ?? 0,
             motionTone: lfo?.tone ?? 0, motionPan: lfo?.pan ?? 0, motionPulse: lfo?.pulse ?? 0,
-            aftertouch: aftertouch ?? 0)
+            aftertouch: aftertouch ?? 0,
+            bowPitch: Float(click?.harmony?.bow ?? 0), windPitch: Float(click?.harmony?.wind ?? 0))
     }
 
     static func predict(_ features: [Float], depth: Double) -> SIMD16<Float> {
@@ -217,6 +224,7 @@ struct GestureModel {
     private var previous = [Int: Motion]()
     func strokeCenter(_ id: Int) -> Double? { previous[id]?.tracker.anchor }
     func stabilizedLoad(_ id: Int) -> Double? { previous[id]?.tracker.stabilizedLoad }
+    func measuredHz(_ id: Int) -> Double? { previous[id]?.tracker.measuredHz }
     func rockingNow(_ id: Int) -> Bool { previous[id]?.tracker.rockingNow == true }
     private var lastSpan = 0.0, lastTime = 0.0
 

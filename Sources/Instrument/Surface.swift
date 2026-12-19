@@ -4,18 +4,32 @@ import SwiftUI
 /// passes through a note outside the scale. Manual vibrato stays anchored.
 struct LaneSignal {
     var pitch: Int
-    var on = false
+    var activePitch: Int?
+    var on: Bool { activePitch != nil }
+    var labelPitch: Int { activePitch ?? pitch }
     var bend = 0.0
     var rocking = false
     var armed = false
 
-    static func read(_ map: Keymap, _ hits: [Hit]) -> [LaneSignal] {
-        var lanes = (0..<map.count).map { LaneSignal(pitch: map.pitch($0)) }
+    // Pack each row's active state and bend in a single float. Zero is
+    // inactive. Valid active values range from 1 through 7.
+    var packed: Float { on ? 4 + Float(bend) : 0 }
+
+    static func read(_ map: Keymap, _ hits: [Hit], upperRow: Bool? = nil) -> [LaneSignal] {
+        let offset = upperRow == true ? 12 : 0
+        var lanes = (0..<map.count).map { LaneSignal(pitch: map.pitch($0) + offset) }
         for hit in hits {
-            // Voice-led chord tones can sit just below the first visible
-            // octave. They light matching pitch classes, never a false bend.
+            // Many pitches are reachable from both registers. Match the
+            // finger's chosen row before finding the nearest scale degree.
+            if let upperRow, upperRow != (hit.upperRow == true) { continue }
+            // An octave fold is only a display choice, never a bend.
             if hit.playbackInput == .chords {
-                if let lane = lanes.firstIndex(where: { Double($0.pitch) == hit.pitch }) { lanes[lane].on = true }
+                let note = Int(hit.pitch.rounded())
+                guard let lane = map.chordLane(for: note) else { continue }
+                // Show a unique sounding octave. An actual touch or multiple
+                // octaves sharing the column always restore its normal legend.
+                let shared = lanes[lane].on && lanes[lane].labelPitch != note
+                lanes[lane].activePitch = shared ? lanes[lane].pitch : note
                 continue
             }
             let lane = lanes.indices.min {
@@ -23,7 +37,7 @@ struct LaneSignal {
             }!
             let delta = hit.soundingPitch - Double(lanes[lane].pitch)
             guard abs(delta) <= 3 else { continue }
-            lanes[lane].on = true
+            lanes[lane].activePitch = lanes[lane].pitch
             if abs(delta) > abs(lanes[lane].bend) { lanes[lane].bend = delta }
             if hit.neural?.stretchCents != nil || (hit.neural?.articulation?.vibratoMix ?? 0) > 0.1 {
                 lanes[lane].rocking = true
@@ -34,52 +48,179 @@ struct LaneSignal {
     }
 }
 
+extension Hit {
+    /// Derive virtual contacts from the current voicing, including older
+    /// takes whose saved x predates a scale change or contains a stale lane.
+    func projected(on map: Keymap) -> Hit? {
+        guard flowPart == nil, playbackInput == .chords || arpeggiated == true else { return self }
+        guard let lane = map.chordLane(for: Int(pitch.rounded())) else { return nil }
+        var contact = self
+        contact.x = map.center(lane)
+        if arpeggiated == true {
+            contact.input = .chords
+            contact.upperRow = nil
+        }
+        return contact
+    }
+
+    /// Keyboard voices belong to the base register even when a keyboard
+    /// accent uses a high CC74 value. Trackpad lenses stay under the finger.
+    func displayY(split: Bool) -> Double {
+        guard split else { return slide }
+        switch playbackInput {
+        case .pad: return slide
+        // Leave the lower note names and key caps readable together.
+        case .chords: return 0.25 + 0.20 * unit(slide)
+        default: return slide * 0.5
+        }
+    }
+}
+
+extension Studio {
+    /// The native legends and Metal glass must see the same contacts.
+    var surfaceNotes: [Hit] {
+        let map = keymap
+        var notes = hits.values.compactMap { hit -> Hit? in
+            if hit.playbackInput != .pad && arp.captures(hit) { return nil }
+            return hit.projected(on: map)
+        }
+        if let voice = arpVoice {
+            // Keep a physical touch under the fingertip. Project the sounding
+            // step separately only when it would land in a different lane.
+            let lane = map.chordLane(for: Int(voice.pitch.rounded()))
+            let underFinger = notes.contains {
+                $0.playbackInput == .pad && map.chordLane(for: Int($0.pitch.rounded())) == lane
+            }
+            if voice.playbackInput != .pad || !underFinger {
+                if let contact = voice.projected(on: map) { notes.append(contact) }
+            }
+        }
+        for hit in loop.sounding.values where hit.flowPart == nil {
+            if let contact = hit.projected(on: map) { notes.append(contact) }
+        }
+        return notes
+    }
+}
+
+/// Each edge and quarter circle has a whole number of evenly spaced
+/// marks. This keeps both ends symmetric as the window changes size.
+struct PadPerimeter: Shape {
+    let cornerRadius: CGFloat
+    static let weight: CGFloat = 1
+
+    func path(in rect: CGRect) -> Path {
+        let half = Self.weight / 2
+        let b = rect.insetBy(dx: half, dy: half)
+        guard b.width > 0, b.height > 0 else { return Path() }
+        let r = max(0, min(cornerRadius - half, b.width / 2, b.height / 2))
+        var path = Path()
+        func dashes(_ length: CGFloat, draw: (CGFloat, CGFloat) -> Void) {
+            guard length > 0 else { return }
+            let count = max(1, Int((length / 7.5).rounded()))
+            let step = length / CGFloat(count)
+            for i in 0..<count {
+                draw((CGFloat(i) + 0.29) * step, (CGFloat(i) + 0.71) * step)
+            }
+        }
+        dashes(b.width - 2*r) { start, end in
+            for y in [b.minY, b.maxY] {
+                path.move(to: CGPoint(x: b.minX + r + start, y: y))
+                path.addLine(to: CGPoint(x: b.minX + r + end, y: y))
+            }
+        }
+        dashes(b.height - 2*r) { start, end in
+            for x in [b.minX, b.maxX] {
+                path.move(to: CGPoint(x: x, y: b.minY + r + start))
+                path.addLine(to: CGPoint(x: x, y: b.minY + r + end))
+            }
+        }
+        let centers = [
+            CGPoint(x: b.maxX - r, y: b.maxY - r), CGPoint(x: b.minX + r, y: b.maxY - r),
+            CGPoint(x: b.minX + r, y: b.minY + r), CGPoint(x: b.maxX - r, y: b.minY + r)
+        ]
+        dashes(.pi * r / 2) { start, end in
+            for (index, center) in centers.enumerated() {
+                let angle = CGFloat(index) * .pi / 2 + start / r
+                path.move(to: CGPoint(x: center.x + r * cos(angle), y: center.y + r * sin(angle)))
+                path.addRelativeArc(center: center, radius: r, startAngle: .radians(angle),
+                                    delta: .radians((end - start) / r))
+            }
+        }
+        return path
+    }
+}
+
 struct PlaySurface: View {
     @Bindable var s: Studio
+    let cornerRadius: CGFloat
+
+    private func label(_ lane: LaneSignal, upper: Bool, flipBend: Bool = false) -> some View {
+        let idle: Color = upper ? .pearl : Color.pearl.opacity(0.96)
+        return Text(noteName(lane.labelPitch))
+            .foregroundStyle(lane.on ? Color.sunlight : idle)
+            .shadow(color: lane.on ? .sunlight.opacity(0.31) : .black.opacity(0.70), radius: 2)
+            .overlay(alignment: .trailing) {
+                if let voiced = lane.activePitch, voiced != lane.pitch {
+                    Image(systemName: voiced < lane.pitch ? "arrow.down" : "arrow.up")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Color.sunlight).offset(x: 10)
+                        .accessibilityLabel(voiced < lane.pitch ? "Lower octave" : "Higher octave")
+                }
+            }
+            .overlay(alignment: flipBend ? .top : .bottom) {
+                let cents = Int((100 * lane.bend).rounded())
+                if cents != 0 || lane.rocking {
+                    Text(cents == 0 && lane.armed ? "PULL" : String(format: "%+d¢", cents))
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.white).fixedSize().offset(y: flipBend ? -16 : 16)
+                }
+            }
+    }
+
     var body: some View {
         GeometryReader { g in
             let playable = g.size.height
             let compact = g.size.width < 560
             ZStack(alignment: .top) {
-                Color.coast
-                Ocean(studio: s).allowsHitTesting(false)
                 // The labels stay native. The refractive contact, its centred
                 // pitch and the ocean share one Metal frame and one clock.
                 TimelineView(.animation(minimumInterval: 1 / 30)) { _ in
-                    let notes = Array(s.hits.values) + Array(s.loop.sounding.values)
-                    let pitches = Set(notes.map { Int($0.pitch.rounded()) })
-                    let lanes = LaneSignal.read(s.keymap, notes)
+                    let notes = s.surfaceNotes
+                    let split = s.splitOctaves
+                    let lower = LaneSignal.read(s.keymap, notes, upperRow: split ? false : nil)
+                    let upper = split ? LaneSignal.read(s.keymap, notes, upperRow: true) : []
+                    let inset = min(playable * 0.054, compact ? 15.0 : 22.0)
+                    let keySize = min(15, max(9, g.size.width * 0.0189))
                     HStack(spacing: 0) {
                         ForEach(0..<s.keymap.count, id: \.self) { i in
-                            let midi = lanes[i].pitch
-                            let chord = pitches.contains { $0 % 12 == midi % 12 }
-                            let on = lanes[i].on
                             let edge = notes.filter { abs($0.x - s.keymap.center(i)) * g.size.width < 42 }
-                            let hidePitch = edge.contains { (1 - $0.slide) * playable < 68 }
-                            let hideKey = edge.contains { $0.slide * playable < 56 }
+                            let top = split ? upper[i] : lower[i]
+                            let hideTop = edge.contains { (1 - $0.displayY(split: split)) * playable < 68 }
+                            let hideKey = edge.contains { $0.displayY(split: split) * playable < 56 }
                             VStack(spacing: 0) {
-                                Text(noteName(midi))
-                                    .foregroundStyle(chord || on ? Color.sunlight : .white.opacity(0.90))
-                                    .shadow(
-                                        color: on ? .sunlight.opacity(0.65) : .black.opacity(0.85), radius: on ? 6 : 2
-                                    )
+                                let root = top.pitch % 12 == s.keymap.root
+                                label(top, upper: split)
                                     .overlay(alignment: .bottom) {
-                                        let cents = Int((100 * lanes[i].bend).rounded())
-                                        if cents != 0 || lanes[i].rocking {
-                                            Text(
-                                                cents == 0 && lanes[i].armed ? "PULL" : String(format: "%+d¢", cents)
-                                            )
-                                            .font(.system(size: 11, weight: .medium).monospacedDigit())
-                                            .foregroundStyle(.white).fixedSize().offset(y: 16)
+                                        if !top.rocking && abs(top.bend) < 0.005 {
+                                            Circle().fill(root ? Color.moss : Color.muted)
+                                                .opacity(root ? 0.80 : 0.60)
+                                                .frame(width: root ? 5 : 3, height: root ? 5 : 3)
+                                                .offset(y: compact ? 10 : 13)
                                         }
                                     }
-                                    .opacity(hidePitch ? 0 : 1)
+                                    .opacity(hideTop ? 0 : 1)
                                 Spacer(minLength: 0)
-                                KeyMark(Keymap.keys[i], active: on, size: compact ? 11 : 13.5)
+                                if split {
+                                    let baseline = inset + keySize * 2.08 + (compact ? 14 : 20)
+                                    let hideLow = edge.contains { abs($0.displayY(split: true) * playable - baseline) < 36 }
+                                    label(lower[i], upper: false, flipBend: true)
+                                        .opacity(hideLow ? 0 : 1).padding(.bottom, compact ? 6 : 10)
+                                }
+                                KeyMark(Keymap.keys[i], active: lower[i].on, size: keySize, note: true)
                                     .opacity(hideKey ? 0 : 1)
                             }
-                            .font(.system(size: compact ? 11 : 14, weight: .semibold, design: .rounded))
-                            .padding(.vertical, compact ? 13 : 22).frame(maxWidth: .infinity)
+                            .font(.system(size: keySize * 1.13, weight: .medium, design: .rounded))
+                            .padding(.vertical, inset).frame(maxWidth: .infinity)
                         }
                     }.frame(width: g.size.width, height: playable)
                 }.allowsHitTesting(false)
@@ -88,7 +229,7 @@ struct PlaySurface: View {
                         Color.black.opacity(0.75), in: Capsule())
                 }
             }
-            .contentShape(Rectangle())
+            .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .circular))
             .gesture(
                 DragGesture(minimumDistance: 0).onChanged { drag in
                     guard !s.capturing, drag.startLocation.y < playable else { return }
@@ -97,7 +238,14 @@ struct PlaySurface: View {
                         pressure: 0.63)
                 }.onEnded { _ in s.end(.mouse) }
             )
-            .clipShape(RoundedRectangle(cornerRadius: g.size.width * 0.041, style: .continuous))
+            // The mark's outer edge is the calibrated sensor boundary.
+            // A separate decorative clip here used to erase all four arcs.
+            .overlay {
+                PadPerimeter(cornerRadius: cornerRadius)
+                    .stroke(Color(hex: 0xa5dded).opacity(0.53),
+                            style: StrokeStyle(lineWidth: PadPerimeter.weight, lineCap: .round))
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
         }
     }
 }
@@ -158,6 +306,7 @@ struct Guide: View {
                                 "Show or hide the keyboard map. Press the keys on your Mac or click the note and chord rows."
                             ),
                             ("Return", Self.perform),
+                            ("Tab", "In Perform, open Live above the trackpad. Use − and = for control groups, ← and → to pick a setting, then ↓ and ↑ to adjust. Tab restores the usual shortcuts."),
                             ("Esc", Self.escape),
                             (
                                 "A–L  ;  ’",
@@ -171,7 +320,21 @@ struct Guide: View {
                             ("B", Self.holdPitch),
                             ("Shift", "Hold for continuous bends or a brighter attack on the letter keys."),
                             ("Z   X", "Move the live notes down or up an octave."),
+                            ("\\", "Toggle Octave split. Play the upper half one octave higher. Slide past the middle to switch rows, or hold B to stay on a note."),
                             ("↓   ↑", "Lower or raise master volume by four percentage points."),
+                        ])
+                    group(
+                        "Duet",
+                        [
+                            ("8", "Turn the accompaniment on or off. Tap in time, hold one note and listen. Slide right to go higher and left to go lower."),
+                            ("`", "Latch Duet at the current beat. Play a note, then lift. Tap 1–7 to change the chord. Press the same shortcut again to release, or 8 to stop Duet."),
+                            ("0", "Cycle Duet partners. Drums and Percussion follow your pulse. Ambient follows your harmony. In Pressure this resets the curve."),
+                            ("⌥↓   ⌥↑", "Adjust chord volume. Click Chords to mute the number keys while keeping harmonic control."),
+                            ("9", "Cycle Ripple, Sway, Cascade and Answer. Try Answer with a short phrase and a pause."),
+                            ("−   =", "Lower or raise Fill while Duet is on. In Discover these keys still rate sounds."),
+                            ("Follow", "Play a steady pulse to set the pace. Switch Follow off to use the tempo dial. A running loop always sets the beat."),
+                            ("After lift", "Let Duet answer briefly when you lift your fingers. Turn this off to stop at lift."),
+                            ("1–7", "Hold a chord to choose the harmony. Move up or press deeper to invite more notes. R records both parts."),
                         ])
                     group(
                         "Touch and motion",
@@ -198,6 +361,7 @@ struct Guide: View {
                                 "In Perform, rest one finger lightly and tap Q. Press firmly and tap W. In Controls, these keys show calibration instructions."
                             ),
                             ("[   ]", "Decrease or increase sensitivity by five percentage points."),
+                            ("V", "Outside Discover, cycle Hand, Hold and Sync. Hand follows each fingertip. Hold keeps your rhythm through lifts. Sync follows the loop, Duet or tempo dial."),
                             ("E", "Rock to set the motion rate. Press E to cycle through Flow, Tone, Pan and Pulse."),
                             ("Shift + drag", "Adjust a knob or fader in smaller steps. Double-click to reset it."),
                             ("Gestures", Self.gestures),
@@ -215,8 +379,9 @@ struct Guide: View {
                             ("N   T", "N toggles neural expression. T selects the next profile."),
                             (
                                 "I",
-                                "Open or close Discover. While it’s open, go back with ← and try another sound with →."
+                                "Open or close Discover. Browse history with ← and →. At the newest sound, → makes another."
                             ),
+                            ("⌥→", "Make a fresh synth, even from history. Each vote immediately updates your local model. Click the line below Make to see how Discover chose the sound."),
                             (
                                 "V",
                                 "In Discover, play or stop the preview phrase. Finish recording and disarm the loop before previewing."
@@ -227,7 +392,7 @@ struct Guide: View {
                             ),
                             (
                                 "Layers",
-                                "Set pan, octave and input above the water. Click a layer lamp to mute. Use the faders to mix."
+                                "Click − or + to change octave, or the number to reset. Choose input and pan above the water. Click a layer lamp to mute."
                             ),
                             (
                                 "MPE",

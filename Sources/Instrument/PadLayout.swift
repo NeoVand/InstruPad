@@ -4,6 +4,10 @@ import Foundation
 /// rectangle for the sensor first, then lay the controls around its edges.
 struct PadLayout {
     let pad: CGRect
+    /// A single continuous water simulation under the instrument. Only the
+    /// center receives touches. The sides can carry waves under the controls.
+    let water: CGRect
+    var padFraction: CGFloat { pad.width / water.width }
     let left, right, expression, layers: CGRect
     let readout: CGRect
     let header: CGFloat
@@ -27,13 +31,18 @@ struct PadLayout {
         let size = CGSize(width: sensor.width * factor, height: sensor.height * factor)
         // Small external screens and custom sensors need room for the three
         // instrument selectors even when their playing area is very narrow.
-        let rackWidth = min(maxWidth, max(size.width, 0.455 * w))
-        let spare = max(0, (maxWidth - rackWidth) / 2)
+        let minimumRack = min(maxWidth, max(size.width, 0.455 * w))
+        let spare = max(0, (maxWidth - minimumRack) / 2)
         let shift = max(-spare, min(spare, offset))
+        // Let the controls breathe on a wide display. Give back the extra
+        // width first if calibration shifts the sensor away from center.
+        let rackWidth = max(minimumRack, min(maxWidth - 2 * abs(shift), 0.535 * w))
         centered = abs(shift - offset) < 0.5
         let center = w / 2 + shift
         let x = center - rackWidth / 2
         pad = CGRect(x: center - size.width / 2, y: bottom - size.height, width: size.width, height: size.height)
+        let spill = min(size.width * 0.31, (rackWidth - size.width) / 2 + w * 0.09)
+        water = pad.insetBy(dx: -spill, dy: 0)
         // Budget the legend from the old inter-bank gaps. Preserve the
         // physical sensor rectangle even on a short screen.
         let stripHeight = min(50, max(31, 45 * u))

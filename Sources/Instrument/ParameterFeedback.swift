@@ -87,55 +87,80 @@ struct ParameterDisplay: View {
     var body: some View {
         let item = s.capturing ? nil : feedback?.current
         ZStack {
-            if let item {
+            if s.live.active {
+                liveReading
+            } else if let item {
                 reading(item).transition(.opacity)
             } else {
                 playing.transition(.opacity)
             }
         }
-        .padding(.horizontal, 18)
-        .fittingPanel(654, 34, maxZoom: 1.10)
-        .background {
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.24), Color.coast.opacity(0.35)],
-                startPoint: .top, endPoint: .bottom
-            )
-            .mask(
-                LinearGradient(
-                    colors: [.clear, .white, .white, .white, .white, .white, .white, .clear], startPoint: .leading,
-                    endPoint: .trailing))
-        }
-        .overlay(alignment: .bottom) {
-            LinearGradient(
-                colors: [.clear, Color.moss.opacity(0.28), .clear], startPoint: .leading, endPoint: .trailing
-            )
-            .frame(height: 1)
-        }
+        .fittingPanel(654, 34, maxZoom: 1.15)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.12), value: item != nil)
         .allowsHitTesting(false)
     }
 
     private var playing: some View {
-        HStack(spacing: 0) {
-            hint("1–7", "Chords", s.playingKeys.contains(where: { PlayingKeys.chords.contains($0 % 256) }))
-            Spacer()
-            hint("Space", "Sustain", s.sustain)
-            Spacer()
-            hint("B", "Hold pitch", s.pitchHeld)
-            Spacer()
-            hint("Shift", "Bend / accent", s.bendFree)
-            Spacer()
-            hint("Esc", "Silence", false)
-        }.frame(maxWidth: .infinity)
+        // The edges of each pair register with the layer and its octave controls.
+        GeometryReader { g in
+            let gap = g.size.width * 2 * CenterRail.inset / (1 - 2 * CenterRail.inset)
+            let width = (g.size.width - 2 * gap) / 3
+            HStack(spacing: gap) {
+                HStack(spacing: 3) {
+                    hint("1–7", "Chords", s.playingKeys.contains(where: { PlayingKeys.chords.contains($0 % 256) }))
+                    Spacer(minLength: 0)
+                    hint("Space", "Sustain", s.sustain)
+                }.frame(width: width)
+                HStack(spacing: 3) {
+                    hint("B", "Hold pitch", s.pitchHeld)
+                    Spacer(minLength: 0)
+                    hint("Shift", "Bend", s.bendFree)
+                }.frame(width: width)
+                HStack(spacing: 3) {
+                    if s.capturing { hint("Tab", "Live", false) }
+                    else { hint("↩", "Perform", false) }
+                    Spacer(minLength: 0)
+                    hint("Esc", "Silence", false)
+                }.frame(width: width)
+            }.frame(height: g.size.height)
+        }
     }
 
     private func hint(_ key: String, _ text: String, _ active: Bool) -> some View {
         HStack(spacing: 7) {
             KeyMark(key, active: active)
-            Text(text).font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(active ? Color.moss : Color(hex: 0xbed0db))
+            Text(text).font(.system(size: 13, weight: .medium))
+                .foregroundStyle(active ? Color.moss : .muted)
         }.lineLimit(1).fixedSize().accessibilityElement(children: .ignore)
             .accessibilityLabel("\(key), \(text)")
+    }
+
+    private var liveReading: some View {
+        let control = s.live.parameter
+        let (text, amount) = control.read(s)
+        return HStack(spacing: 8) {
+            hint("Tab", "Done", true)
+            Spacer(minLength: 3)
+            KeyMark("−")
+            Label(s.live.section.rawValue, systemImage: s.live.section.symbol)
+                .foregroundStyle(Color.moss).frame(width: 106)
+            KeyMark("=")
+            Spacer(minLength: 3)
+            KeyMark("←")
+            Text(control.name).frame(width: 108)
+            KeyMark("→")
+            Spacer(minLength: 3)
+            KeyMark("↓")
+            Capsule().fill(Color.muted.opacity(0.18)).frame(width: 65, height: 4)
+                .overlay(alignment: .leading) {
+                    Capsule().fill(Color.moss).frame(width: 65 * amount)
+                }
+            Text(text).monospacedDigit().foregroundStyle(Color.moss).frame(width: 74)
+            KeyMark("↑")
+        }.font(.system(size: 14, weight: .semibold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.8)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Live, \(s.live.section.rawValue), \(control.name)")
+            .accessibilityValue(text)
     }
 
     private func reading(_ item: ParameterFeedback.Reading) -> some View {
@@ -170,6 +195,8 @@ struct ParameterDisplay: View {
 
     private func explanation(_ name: String) -> String {
         switch name {
+        case "Fill": return "How often Duet fills the spaces you leave"
+        case "Duet mix": return "Volume of the backing notes and bass"
         case "Echo": return "Level of the delayed repeats"
         case "Feedback": return "How much of each echo feeds the next"
         case "Reverb": return "Balance of room reflections and direct sound"
@@ -193,8 +220,8 @@ struct ParameterDisplay: View {
         case "Sense": return "Response to lighter touches"
         case "Full": return "Pressure needed for full volume"
         case "Bloom": return "Time for a firm press to build intensity"
-        case "Body": return "Fundamental and octave at the first click"
-        case "Air": return "Upper harmonics at the second click"
+        case "Body": return "First click · bowed cello harmony"
+        case "Air": return "Second click · flute and glass"
         case "Pull": return "Bend range after a deep click and sideways pull"
         case "Master": return "Output level of the whole instrument"
         default: return name.hasSuffix("Pan") ? "Position in the stereo field" : "Level in the mix"

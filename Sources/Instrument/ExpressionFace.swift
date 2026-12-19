@@ -5,19 +5,19 @@ enum ExpressionDial {
 
     var hint: String {
         switch self {
-        case .depth: return "Water rises with touch level and neural depth. "
-        case .motion: return "The stream follows fingertip speed. "
-        case .link: return "The lights follow finger spacing. Gold between them shows shared resonance. "
-        case .blend: return "The imprint widens with the second profile mix. "
+        case .depth: return "The contour opens with touch level and neural depth. "
+        case .motion: return "The wave follows fingertip speed. "
+        case .link: return "The rings follow finger spacing. Gold between them shows shared resonance. "
+        case .blend: return "The circles overlap as the second profile blends in. "
         }
     }
 
     var tint: Color {
         switch self {
-        case .depth: return Color(hex: 0x46cfff)
-        case .motion: return Color(hex: 0x55f6df)
-        case .link: return Color(hex: 0xffac6d)
-        case .blend: return Color(hex: 0xc3a2ff)
+        case .depth: return .moss
+        case .motion: return .skyBlue
+        case .link: return .apricot
+        case .blend: return .iris
         }
     }
 
@@ -31,8 +31,8 @@ enum ExpressionDial {
     }
 }
 
-/// The outside pointer measures the setting. These four glass inlays show
-/// the gestures reaching the instrument. All paths use a unit-radius lens.
+/// The pointer is the setting. The inlay and its outer filaments read the
+/// gesture reaching this dial, following the console's smoothed display clock.
 struct ExpressionFace: View {
     let dial: ExpressionDial
     let setting: Double
@@ -43,208 +43,130 @@ struct ExpressionFace: View {
     var body: some View {
         let display = lights?.expression ?? ExpressionDisplay()
         let signal = dial.signal(display)
+        let extent = reduceMotion ? 0 : signal
         let phase = reduceMotion ? 0 : display.phase * 2 * .pi
-        let extent = reduceMotion ? 0.44 : signal
         let tint = dial.tint
         Canvas { ctx, size in
-            let r = size.width * 0.319
+            let r = size.width * 0.37
             ctx.translateBy(x: size.width / 2, y: size.height / 2)
             ctx.scaleBy(x: r, y: r)
-            let lens = Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2))
-            ctx.fill(
-                lens,
-                with: .radialGradient(
-                    Gradient(colors: [Color(hex: 0x0b293d), Color(hex: 0x061523), Color(hex: 0x010710)]),
-                    center: CGPoint(x: 0.09, y: 0.83), startRadius: 0, endRadius: 1.64))
-            ctx.clip(to: lens)
-            // An unlit engraving stays visible under the glass. Ease it into
-            // the background when the player needs to read a precise number.
-            var ink = ctx
-            ink.opacity = reading ? 0.09 : min(1, 0.17 + 0.16 * setting + 0.76 * sqrt(signal))
-            ink.blendMode = .plusLighter
-            switch dial {
-            case .depth: water(&ink, extent)
-            case .motion: stream(&ink, extent, phase)
-            case .link:
-                strands(&ink, extent)
-                if display.resonance > 0 {
-                    ink.opacity = (reading ? 0.12 : 0.92) * display.resonance
-                    glow(&ink, .zero, 0.54, Color(hex: 0xff9834))
-                    glow(&ink, .zero, 0.24, Color(hex: 0xfff4c6))
-                }
-            case .blend: imprint(&ink, extent)
+            var rim = ctx
+            rim.opacity = 0.23 + 0.12 * setting + 0.38 * signal
+            let spread = 0.067 + 0.028 * setting + 0.063 * extent
+            for i in 0...5 {
+                let f = Double(i) / 5
+                let line = contour(radius: 1.09 + f * 0.043, amplitude: spread, turn: 3.1 * f + extent)
+                rim.stroke(line, with: .color(tint), lineWidth: 0.019)
             }
-            // One overhead source reflected by the crown and refracted
-            // through the opposite rim. Keep the readout clear in between.
-            ctx.blendMode = .plusLighter
-            let sky = Color(hex: 0x98c8ff)
-            glow(&ctx, CGPoint(x: -0.41, y: -0.92), 1.03, sky.opacity(0.32))
-            let crown = Gradient(stops: [
-                .init(color: .clear, location: 0.47),
-                .init(color: sky.opacity(0.065), location: 0.76),
-                .init(color: .white.opacity(0.42), location: 0.90),
-                .init(color: sky.opacity(0.14), location: 0.95),
-                .init(color: .clear, location: 1),
-            ])
-            ctx.fill(
-                lens, with: .radialGradient(
-                    crown, center: CGPoint(x: 0.24, y: 0.46), startRadius: 0, endRadius: 1.52))
-            let focus = CGPoint(x: 0.30, y: 0.90)
-            let pool = Gradient(colors: [.white, tint.opacity(0.83), tint.opacity(0.28), .clear])
-            ctx.opacity = 0.16 + setting * 0.09 + 0.53 * signal
-            ctx.fill(lens, with: .radialGradient(pool, center: focus, startRadius: 0, endRadius: 0.74))
-            // Signal intensity still reads as a crescent with Reduce Motion on.
-            let edge = Gradient(stops: [
-                .init(color: .clear, location: 0.68),
-                .init(color: tint.opacity(0.33), location: 0.88),
-                .init(color: tint, location: 0.94),
-                .init(color: .clear, location: 1),
-            ])
-            ctx.opacity = reading ? 0.18 : 0.36 + 0.56 * signal
-            ctx.fill(
-                lens, with: .radialGradient(
-                    edge, center: CGPoint(x: -0.16, y: -0.35), startRadius: 0, endRadius: 1.31))
-            ctx.opacity = 0.54 + signal * 0.40
-            ctx.stroke(
-                lens,
-                with: .linearGradient(
-                    Gradient(colors: [.white, sky.opacity(0.39), .clear, .clear, tint, Color(hex: 0xffb178)]),
-                    startPoint: CGPoint(x: -0.35, y: -0.92), endPoint: CGPoint(x: 0.35, y: 0.92)),
-                lineWidth: 0.059)
+
+            ctx.opacity = reading ? 0.10 : 0.78 + 0.22 * sqrt(signal)
+            if signal > 0 {
+                glow(&ctx, radius: 0.96, color: tint.opacity(signal * 0.43))
+            }
+            switch dial {
+            case .depth: depth(&ctx, extent)
+            case .motion: motion(&ctx, extent, phase)
+            case .link: link(&ctx, extent, display.resonance)
+            case .blend: blend(&ctx, extent)
+            }
         }
         .allowsHitTesting(false).accessibilityHidden(true)
     }
 
-    private func glow(_ ctx: inout GraphicsContext, _ center: CGPoint, _ radius: Double, _ tint: Color) {
-        let rect = CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius)
-        ctx.fill(
-            Path(rect),
-            with: .radialGradient(
-                Gradient(colors: [tint, tint.opacity(0.35), .clear]),
-                center: center, startRadius: 0, endRadius: radius))
+    private func glow(_ ctx: inout GraphicsContext, radius: Double, color: Color) {
+        let rect = CGRect(x: -radius, y: -radius, width: 2 * radius, height: 2 * radius)
+        ctx.fill(Path(rect), with: .radialGradient(
+            Gradient(colors: [color, .clear]), center: .zero, startRadius: 0, endRadius: radius))
     }
 
-    private func water(_ ctx: inout GraphicsContext, _ a: Double) {
-        let y = 0.53 - 1.04 * a
-        let blue = dial.tint
-        let line = Gradient(colors: [blue.opacity(0.17), blue, .white, .cyan, blue.opacity(0.15)])
-        for i in 0...9 {
-            let f = Double(i) / 9
-            let h = y + f * (0.24 + 0.67 * a)
-            let slope = 0.24 * sin(5 * f + 3 * a) - 0.07
-            let x = 0.19 * sin(6 * f + 2 * a)
-            let peak = h - 0.12 * cos(5 * f - 2 * a)
-            // Match tangent directions across the crest; the front folds
-            // compress against one another as pressure raises the water.
-            var p = Path()
-            p.move(to: CGPoint(x: -1, y: h + 0.10 + 0.14 * sin(6 * f)))
-            p.addCurve(
-                to: CGPoint(x: x, y: peak),
-                control1: CGPoint(x: -0.61, y: h + 0.11 + 0.31 * cos(8 * f + 2 * a)),
-                control2: CGPoint(x: x - 0.37, y: peak - slope))
-            p.addCurve(
-                to: CGPoint(x: 1, y: h - 0.21 + 0.18 * f),
-                control1: CGPoint(x: x + 0.37, y: peak + slope),
-                control2: CGPoint(x: 0.63, y: h - 0.10 + 0.24 * sin(6 * f + a)))
-            var layer = ctx
-            layer.opacity *= 0.4 + 0.55 * pow(cos(5 * f + a), 2)
-            layer.stroke(
-                p,
-                with: .linearGradient(
-                    line, startPoint: CGPoint(x: -1, y: 0),
-                    endPoint: CGPoint(x: 1.4 - f, y: 0)),
-                lineWidth: i == 0 || i == 5 ? 0.033 : 0.013)
-            p.addLine(to: CGPoint(x: 1, y: 1))
-            p.addLine(to: CGPoint(x: -1, y: 1))
-            p.closeSubpath()
-            layer.fill(
-                p,
-                with: .linearGradient(
-                    Gradient(colors: [blue.opacity(0.4), .clear]),
-                    startPoint: CGPoint(x: 0, y: peak - 0.08), endPoint: CGPoint(x: 0, y: h + 0.36)))
+    private func contour(radius: Double, amplitude: Double, turn: Double) -> Path {
+        let lobes: Double
+        switch dial {
+        case .depth: lobes = 6
+        case .motion: lobes = 4
+        case .link: lobes = 7
+        case .blend: lobes = 5
         }
+        var path = Path()
+        for i in 0..<96 {
+            let a = Double(i) * .pi / 48
+            let fold = sin(lobes * a + turn) + 0.27 * cos(3 * a - turn)
+            let r = radius + amplitude * fold
+            let p = CGPoint(x: r * cos(a), y: r * sin(a))
+            if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+        }
+        path.closeSubpath()
+        return path
     }
 
-    private func stream(_ ctx: inout GraphicsContext, _ a: Double, _ phase: Double) {
-        let extent = 0.38 + 0.79 * a
-        let glint = 0.59 * sin(phase) * a
-        let line = Gradient(colors: [.clear, .cyan, dial.tint, .white, dial.tint, .cyan, .clear])
+    private func depth(_ ctx: inout GraphicsContext, _ a: Double) {
+        let radius = 0.40 + 0.21 * a
+        let gradient = Gradient(colors: [.white, dial.tint, .pearl, dial.tint])
         let light = GraphicsContext.Shading.linearGradient(
-            line, startPoint: CGPoint(x: -1.04 + glint, y: 0),
-            endPoint: CGPoint(x: 1.04 + glint, y: 0))
-        glow(&ctx, CGPoint(x: glint, y: -glint * 0.36), 0.52, dial.tint.opacity(0.35))
-        for i in -5...5 {
-            let f = Double(i) / 5
-            let shift = f * (0.17 + 0.20 * a)
-            let turn = sin(phase + 1.6 * f) * a
-            var p = Path()
-            p.move(to: CGPoint(x: -1, y: -0.06 + 0.71 * shift))
-            p.addCurve(
-                to: CGPoint(x: 1, y: 0.08 + shift),
-                control1: CGPoint(x: 0.21 + 0.3 * turn, y: extent + 1.45 * shift),
-                control2: CGPoint(x: -0.21 + 0.3 * turn, y: -extent - shift * 0.6))
+            gradient, startPoint: CGPoint(x: -0.45, y: -0.32), endPoint: CGPoint(x: 0.48, y: 0.39))
+        for i in 0...6 {
+            let f = Double(i) / 6
+            let path = contour(radius: radius + f * 0.12, amplitude: 0.064 + 0.039 * a, turn: 1.85 * f + 3 * a)
             var strand = ctx
-            strand.opacity *= 0.95 - 0.70 * abs(f)
-            strand.stroke(p, with: light, lineWidth: i == 0 ? 0.048 : 0.023)
+            strand.opacity *= 0.34 + 0.50 * abs(2 * f - 1)
+            strand.stroke(path, with: light, lineWidth: i == 0 ? 0.039 : 0.021)
         }
     }
 
-    private func strands(_ ctx: inout GraphicsContext, _ a: Double) {
-        let x = 0.45 + 0.29 * a
-        let amber = dial.tint
-        let line = Gradient(colors: [amber, amber.opacity(0.75), Color(hex: 0xdb821c), .sunlight, amber])
-        for i in -2...2 {
-            let t = Double(i) / 2
-            let height = (0.36 + 0.52 * a) * t
-            var path = Path()
-            path.move(to: CGPoint(x: -x, y: 0))
-            path.addCurve(
-                to: CGPoint(x: x, y: 0), control1: CGPoint(x: -x, y: height),
-                control2: CGPoint(x: x, y: -height))
-            ctx.stroke(
-                path,
-                with: .linearGradient(
-                    line, startPoint: CGPoint(x: -x, y: 0),
-                    endPoint: CGPoint(x: x, y: 0)),
-                lineWidth: i == 0 ? 0.015 : 0.023)
-        }
-        for side in [-x, x] {
-            glow(&ctx, CGPoint(x: side, y: 0), 0.34, Color(hex: 0xff8316))
-            glow(&ctx, CGPoint(x: side, y: 0), 0.087, .white)
-        }
-    }
-
-    private func imprint(_ ctx: inout GraphicsContext, _ a: Double) {
-        ctx.rotate(by: .degrees(-30))
-        let blue = Color(hex: 0x42bcff)
-        let purple = dial.tint
-        let w = 0.36 + 0.50 * a
-        let h = 0.20 + 0.40 * a
-        let line = Gradient(colors: [blue.opacity(0.46), blue, purple, .white, purple])
+    private func motion(_ ctx: inout GraphicsContext, _ a: Double, _ phase: Double) {
+        let gradient = Gradient(colors: [dial.tint.opacity(0.35), dial.tint, .pearl, dial.tint, dial.tint.opacity(0.35)])
         let light = GraphicsContext.Shading.linearGradient(
-            line, startPoint: CGPoint(x: -w, y: -h),
-            endPoint: CGPoint(x: w, y: h))
-        glow(&ctx, CGPoint(x: w * 0.31, y: h * 0.45), h * 1.37, Color(hex: 0x5826a6))
-        for i in 0...8 {
-            let f = Double(i) / 9
-            let rx = w * (1 - f)
-            let ry = h * (1 - f)
-            let tilt = 0.28 * sin(f * 6 + a)
-            var p = Path()
-            // Close each irregular contour on itself. Slight differences
-            // in orientation gather the contours into a moving bright edge.
-            for j in 0...48 {
-                let t = Double(j) * .pi / 24
-                let fold = 1 + 0.085 * sin(3 * t + f * 5 + a) + 0.046 * cos(5 * t - a * 4)
-                let x = 0.27 * f * w + rx * fold * cos(t + tilt)
-                let y = 0.39 * f * h + ry * fold * sin(t)
-                if j == 0 { p.move(to: CGPoint(x: x, y: y)) } else { p.addLine(to: CGPoint(x: x, y: y)) }
+            gradient, startPoint: CGPoint(x: -0.84, y: 0), endPoint: CGPoint(x: 0.84, y: 0))
+        for i in -3...3 {
+            let f = Double(i) / 3
+            var path = Path()
+            for j in 0...64 {
+                let t = Double(j) / 64
+                let x = (t - 0.5) * 1.66
+                let wave = cos(3 * .pi * (t - 0.5) - phase + 0.46 * f)
+                let envelope = pow(sin(.pi * t), 0.5)
+                let y = envelope * (wave * (0.38 + 0.23 * a + 0.11 * f) + 0.06 * f)
+                let p = CGPoint(x: x, y: y)
+                if j == 0 { path.move(to: p) } else { path.addLine(to: p) }
             }
-            p.closeSubpath()
-            var layer = ctx
-            layer.opacity *= 0.52 + 0.3 * cos(8 * f + 3 * a)
-            layer.stroke(p, with: light, lineWidth: 0.018)
-            layer.fill(p, with: .color(blue.opacity(0.08)))
+            var strand = ctx
+            strand.opacity *= 1 - 0.63 * abs(f)
+            strand.stroke(path, with: light, lineWidth: i == 0 ? 0.046 : 0.023)
+        }
+    }
+
+    private func link(_ ctx: inout GraphicsContext, _ a: Double, _ resonance: Double) {
+        let distance = 0.20 + 0.12 * a
+        let gradient = Gradient(colors: [dial.tint, .white, dial.tint, Color(hex: 0xb25f2a), dial.tint, .white])
+        let light = GraphicsContext.Shading.linearGradient(
+            gradient, startPoint: CGPoint(x: -0.34, y: -0.5), endPoint: CGPoint(x: 0.34, y: 0.5))
+        for x in [-distance, distance] {
+            var ring = ctx
+            ring.translateBy(x: x, y: 0)
+            ring.rotate(by: .degrees(-28 + 12 * a))
+            for i in 0...6 {
+                let f = Double(i) / 6
+                let width = 0.30 + f * 0.11
+                let path = Path(ellipseIn: CGRect(x: -width, y: -0.47, width: 2 * width, height: 0.94))
+                ring.stroke(path, with: light, lineWidth: 0.026)
+            }
+        }
+        if resonance > 0 {
+            glow(&ctx, radius: 0.56, color: dial.tint.opacity(resonance))
+            glow(&ctx, radius: 0.24, color: .white.opacity(resonance))
+        }
+    }
+
+    private func blend(_ ctx: inout GraphicsContext, _ a: Double) {
+        let distance = 0.31 - 0.14 * a
+        let r = 0.37 + 0.15 * a
+        for i in 0...2 {
+            let angle = Double(i) * 2 * .pi / 3
+            let center = CGPoint(x: distance * sin(angle), y: -distance * cos(angle))
+            let rect = CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r)
+            let path = Path(ellipseIn: rect)
+            ctx.fill(path, with: .color(dial.tint.opacity(0.31 + 0.23 * a)))
+            ctx.stroke(path, with: .color(dial.tint), lineWidth: 0.026)
         }
     }
 }

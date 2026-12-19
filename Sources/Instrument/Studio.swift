@@ -12,8 +12,74 @@ enum InputID: Hashable {
 @Observable final class Studio {
     let audio: Output
     let player: HandPipeline
+    var chordMix = Scene.chordTrim { didSet { apply() } }
+    var arp = ArpSettings() {
+        didSet {
+            guard oldValue != arp else { return }
+            // An input changes hands at the switch, even if its key is held.
+            let keys = heldKeys
+            for key in keys where !oldValue.captures(key) && arp.captures(key) { finish(key) }
+            player.setArp(arp, keys: keys, transport: loop.transport)
+            if oldValue.capturesPad != arp.capturesPad { configure() }
+            for key in keys where oldValue.captures(key) && !arp.captures(key) { playDirect(key) }
+            if !arp.enabled { arpStep = nil }
+        }
+    }
+    @ObservationIgnored private(set) var arpVoice: Hit?
+    @ObservationIgnored private(set) var arpStep: Int?
+    @ObservationIgnored private(set) var arpScore = [Double]()
+    var flow = FlowSettings() {
+        didSet {
+            guard oldValue != flow else { return }
+            if oldValue.mix != flow.mix { apply() }
+            player.setDuet(flow, keys: heldKeys, map: keymap, transport: loop.transport)
+            if !flow.enabled { flowTrace = FlowTrace() }
+        }
+    }
+    var showingDuet = false {
+        didSet {
+            if showingDuet {
+                showingKeys = false
+                showingPressure = false
+                if discovering { toggleDiscovery() }
+            }
+        }
+    }
+    @ObservationIgnored var flowTrace = FlowTrace()
+    private var latchedTempo: Int?
+    var performanceTempo: Int { latchedTempo ?? loop.bpm }
+    private var heldKeys: [Hit] {
+        hits.compactMap { key, hit in
+            if case .key = key { return hit }
+            return nil
+        }
+    }
+
+    func toggleDuet() {
+        flow.enabled.toggle()
+        showingDuet = flow.enabled
+    }
+
+    func toggleLatch() {
+        var settings = flow
+        settings.latch.toggle()
+        if settings.latch { settings.enabled = true }
+        flow = settings
+        showingDuet = true
+    }
+
+    func cycleDuet() {
+        let styles = FlowStyle.allCases
+        flow.style = styles[((styles.firstIndex(of: flow.style) ?? 0) + 1) % styles.count]
+        if !flow.enabled { flow.enabled = true }
+        showingDuet = true
+    }
+    private(set) var heldMotionHz: Double?
     var neural = NeuralSettings() {
         didSet {
+            if neural.lfoSource != .hold || !neural.enabled || neural.depth == 0 {
+                heldMotionHz = nil
+            }
             if oldValue.tremoloBypassed != neural.tremoloBypassed {
                 loop.tremoloBypassed = neural.tremoloBypassed
                 auditionHand.config.settings.tremoloBypassed = neural.tremoloBypassed
@@ -23,19 +89,25 @@ enum InputID: Hashable {
     }
     var echoBypassed = false { didSet { apply() } }
     var pressureCurve = PressureCurve.gentle { didSet { configure() } }
-    var showingKeys = false { didSet { if showingKeys { showingPressure = false } } }
+    var showingKeys = false { didSet { if showingKeys { showingPressure = false; showingDuet = false } } }
     private(set) var playingKeys = Set<UInt16>()
+    // Store the sounding inversion, so lifting the newest key restores the
+    // voicing under the player's other hand exactly as it was.
+    @ObservationIgnored private var heldChords: [(code: UInt16, pitches: [Int])] = []
     @ObservationIgnored private var chord: [Int] = []
     var showingPressure = false {
         didSet {
             if showingPressure {
+                showingDuet = false
                 showingKeys = false
                 if discovering { toggleDiscovery() }
             }
         }
     }
     var editingAftertouch = false
+    var live = LiveControls()
     var discovering = false
+    private(set) var creatingDiscovery = false
     var discovery = Discovery()
     private(set) var timbreBank = [VoicePalette]()
     private(set) var metalTimbres = false
@@ -48,6 +120,7 @@ enum InputID: Hashable {
     private let discoveryDefaults: UserDefaults
     private static let trainingKey = "discovery.v1"
     var canGoBack: Bool { !comparison.isEmpty }
+    var canGoForward: Bool { !ahead.isEmpty }
     var vote: Bool? { discovery.rating(scene) }
     var mayAudition: Bool { !loop.armed && !loop.recording }
 
@@ -55,6 +128,9 @@ enum InputID: Hashable {
     var touchInputs: [Double] { hits.values.compactMap { $0.touch?.input } }
     let midi = MPE()
     let loop: Looper
+    var splitOctaves = false {
+        didSet { if oldValue != splitOctaves { configure() } }
+    }
     var keymap = Keymap() {
         didSet {
             if oldValue.root != keymap.root || oldValue.scale != keymap.scale || oldValue.mode != keymap.mode {
@@ -66,7 +142,8 @@ enum InputID: Hashable {
         }
     }
     @ObservationIgnored private var selectedSlots: Set<Int> = []
-    var scene = Scene.library[0] { didSet { updateSound(oldValue) } }
+    private var naming = false
+    var scene = Scene.library[0] { didSet { if !naming { updateSound(oldValue) } } }
     var volume = 0.74 { didSet { apply() } }
     var padGeometry = PadGeometry()
     var padCenterOffset: CGFloat = 0
@@ -86,7 +163,8 @@ enum InputID: Hashable {
     var mpeRoute = MPERoute.aftertouch {
         didSet {
             guard midi.active, mpeRoute != oldValue else { return }
-            for hit in hits.values where hit.touch != nil {
+            let touches = arp.capturesPad ? [arpVoice].compactMap { $0 } : Array(hits.values)
+            for hit in touches where hit.touch != nil {
                 let expression = hit.mpeExpression(route: mpeRoute)
                 midi.move(hit.id, pitch: hit.soundingPitch, pressure: expression.pressure, slide: expression.timbre)
             }
@@ -104,7 +182,9 @@ enum InputID: Hashable {
     var capturing = false {
         didSet {
             if capturing != oldValue { calibrationHint = nil }
+            if !capturing { live.active = false }
             pad?.isPlaying = capturing
+            if oldValue && !capturing && flow.enabled && !flow.latch { player.cancelDuet() }
         }
     }
     var fullscreen = false
@@ -125,6 +205,8 @@ enum InputID: Hashable {
     private var ptr: OpaquePointer { audio.synth.ptr }
     var parameters: RSControls {
         var result = scene.parameters(bpm: loop.bpm, volume: volume)
+        result.chords = Float(chordMix)
+        result.duet = Float(flow.mix)
         if echoBypassed { result.delay = 0 }
         return result
     }
@@ -144,6 +226,7 @@ enum InputID: Hashable {
             discovery = saved
         }
         player.onFrame = { [weak self] in self?.mirror($0, $1) }
+        loop.onTransport = { [weak player] in player?.transportChanged($0) }
         output.onChange = { [weak self] in self?.audioError = self?.audio.error }
         loop.onSave = { [weak self] in
             self?.saveLoop()
@@ -166,6 +249,7 @@ enum InputID: Hashable {
             echoBypassed = saved.echoBypassed ?? false
             pressureCurve = saved.pressureCurve ?? .gentle
             scene = saved.scene
+            splitOctaves = saved.splitOctaves ?? false
             keymap = saved.map
             volume = saved.volume
             #if !APP_STORE
@@ -174,6 +258,10 @@ enum InputID: Hashable {
             instruments = saved.instruments
             loop.bpm = saved.tempo
             loop.bars = saved.bars
+            chordMix = unit(saved.chordMix ?? Scene.chordTrim)
+            flow = saved.flow ?? FlowSettings()
+            arp = saved.arp ?? ArpSettings()
+            showingDuet = flow.enabled
             mpe = saved.mpe
             mpeRoute = saved.mpeRoute ?? (saved.neuralMPE == true ? .neural : .aftertouch)
             audio.restoreBuffer(saved.frames)
@@ -183,7 +271,7 @@ enum InputID: Hashable {
             // some headroom above silence even on a pad without Force Touch.
             pressureCurve = .balanced
             #endif
-            scene = .undertow
+            scene = .silk
         }
         if let data = try? Data(contentsOf: loopFile),
             let saved = try? PropertyListDecoder().decode(Recording.self, from: data)
@@ -202,6 +290,10 @@ enum InputID: Hashable {
         var instruments: [PlaybackSound]?
         var mpeRoute: MPERoute?
         var echoBypassed: Bool?
+        var flow: FlowSettings?
+        var arp: ArpSettings?
+        var chordMix: Double?
+        var splitOctaves: Bool?
     }
     private struct Recording: Codable {
         var bars: Int, takes: [[BeatEvent]]
@@ -220,7 +312,8 @@ enum InputID: Hashable {
             scene: scene, map: keymap, volume: volume, raw: raw, tempo: loop.bpm, bars: loop.bars, mpe: mpe,
             neural: neural, neuralMPE: mpeRoute == .neural, frames: audio.preferredFrames,
             pressureCurve: pressureCurve,
-            instruments: loop.instruments, mpeRoute: mpeRoute, echoBypassed: echoBypassed)
+            instruments: loop.instruments, mpeRoute: mpeRoute, echoBypassed: echoBypassed, flow: flow, arp: arp, chordMix: chordMix,
+            splitOctaves: splitOctaves)
         UserDefaults.standard.set(try? JSONEncoder().encode(settings), forKey: "session")
     }
     private let disk = DispatchQueue(label: "music.instrupad.save", qos: .utility)
@@ -243,21 +336,42 @@ enum InputID: Hashable {
         save()
         disk.sync {}
     }
+    // Save a new snapshot without applying it to any previously recorded takes.
+    @discardableResult func saveNamedSound(_ title: String) -> Bool {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canNameSound(name) else { return false }
+        naming = true
+        scene.name = name
+        naming = false
+        favorite()
+        return true
+    }
+
+    func canNameSound(_ name: String) -> Bool {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !name.isEmpty && name.count <= 32 && !(Scene.library + favorites).contains {
+            $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame
+        }
+    }
+
     func favorite() {
         if starred { favorites.removeAll { $0 == scene } } else { favorites.append(scene) }
         UserDefaults.standard.set(try? JSONEncoder().encode(favorites), forKey: "sounds")
     }
     func apply() { rsSet(ptr, parameters) }
     func select(_ sound: Scene) {
+        creatingDiscovery = false
         // Re-selecting a visible instrument is meaningful if the takes were
         // recorded with a different sound.
         selectedSlots = Set(sound.layers.indices)
         defer { selectedSlots = [] }
         scene = sound
     }
-    func selectPatch(_ patch: Int, at index: Int) {
+    func selectPatch(_ patch: Int, at index: Int, design: SynthDesign? = nil) {
+        creatingDiscovery = false
         var layer = scene.layers[index]
         layer.patch = patch
+        layer.design = design ?? layer.engine?.recipes.first
         layer.enabled = true
         selectedSlots = [index]
         defer { selectedSlots = [] }
@@ -279,6 +393,12 @@ enum InputID: Hashable {
             guard case .key = key else { continue }
             let edit = hit.remix(scene.layers)
             hits[key] = hit
+            guard !arp.captures(hit) else { continue }
+            perform(edit, on: ptr)
+            loop.record(edit)
+        }
+        for i in pedaled.indices {
+            guard let edit = pedaled[i].mixSustained(scene.layers) else { continue }
             perform(edit, on: ptr)
             loop.record(edit)
         }
@@ -302,7 +422,13 @@ enum InputID: Hashable {
     }
     func octave(_ delta: Int) { keymap.octave = min(2, max(-2, keymap.octave + delta)) }
     func tempo(_ value: Int) {
-        loop.bpm = min(200, max(40, value))
+        let bpm = min(200, max(40, value))
+        if latchedTempo != nil && bpm == loop.bpm {
+            // A learned tempo may be just one step from the dial. In that
+            // case Looper's usual change observer won't send an update.
+            player.transportChanged(loop.transport, setTempo: true)
+        }
+        loop.bpm = bpm
         apply()
     }
     func togglePressure() {
@@ -393,13 +519,20 @@ enum InputID: Hashable {
         rsPanic(ptr)
     }
     func release() {
+        live.active = false
         stopAudition()
         sustain = false
         configure(stop: true)
+        arpStep = nil
+        arpScore.removeAll()
+        arpVoice = nil
+        heldMotionHz = nil
         for id in hits.keys { end(id, immediate: true) }
         bendFree = false
         pitchHeld = false
         playingKeys.removeAll()
+        heldChords.removeAll()
+        chord.removeAll()
     }
 
     /// Pointer and physical keys have separate voice IDs so a pointer lift
@@ -411,8 +544,9 @@ enum InputID: Hashable {
         if down {
             guard playingKeys.insert(code).inserted else { return true }
         } else {
-            playingKeys.remove(code)
+            guard playingKeys.remove(code) != nil else { return true }
         }
+        defer { player.keysChanged(heldKeys) }
         if let i = PlayingKeys.notes.firstIndex(of: position) {
             if down {
                 begin(
@@ -424,25 +558,65 @@ enum InputID: Hashable {
             return true
         }
         if let i = PlayingKeys.chords.firstIndex(of: position) {
-            if down {
-                chord = keymap.chord(i, after: chord)
-                for (n, midi) in chord.enumerated() {
-                    let lane =
-                        (0..<keymap.count).min { a, b in
-                            abs(keymap.pitch(a) - (midi + 12)) < abs(keymap.pitch(b) - (midi + 12))
-                        } ?? i
-                    begin(
-                        .key(code, n), pitch: Double(midi), x: keymap.center(lane),
-                        y: 0.36 + Double(n) * 0.06, pressure: 0.43, input: .chords)
-                }
-            } else {
-                for n in 0..<4 { end(.key(code, n)) }
-            }
+            playChord(i, code: code, down: down)
             return true
         }
         return false
     }
-    func begin(_ key: InputID, pitch: Double, x: Double, y: Double, pressure: Double, input: Routing) {
+
+    // Number keys play one harmonic part. An overlap is legato, a fresh tap
+    // after a lift is a new attack even with the sustain pedal down.
+    private func playChord(_ index: Int, code: UInt16, down: Bool) {
+        let outgoing = heldChords.last
+        if down {
+            heldChords.append((code, keymap.chord(index, after: chord)))
+        } else {
+            heldChords.removeAll { $0.code == code }
+            guard outgoing?.code == code else { return }
+        }
+        guard let incoming = heldChords.last else {
+            for n in chord.indices { end(.key(code, n)) }
+            return
+        }
+
+        // A pedal can prolong the last voicing, never two conflicting ones.
+        // Leave sustained melody and touch voices alone.
+        for i in pedaled.indices.reversed() where pedaled[i].input == .chords {
+            finish(pedaled.remove(at: i))
+        }
+        chord = incoming.pitches
+        var common = [Int: Hit]()
+        if let outgoing {
+            for (n, pitch) in outgoing.pitches.enumerated() {
+                guard let hit = hits.removeValue(forKey: .key(outgoing.code, n)) else { continue }
+                if chord.contains(pitch) { common[pitch] = hit }
+                else if !arp.captures(hit) { finish(hit) }
+            }
+        }
+
+        // Preserve the power of a triad when an extension enters. Keep this
+        // separate from strike velocity and editable layer gains.
+        let level = sqrt(3 / Double(chord.count))
+        for (n, pitch) in chord.enumerated() {
+            let key = InputID.key(incoming.code, n)
+            if var hit = common[pitch] {
+                if hit.chordLevel != level {
+                    hit.chordLevel = level
+                    if !arp.captures(hit) { sound(hit, .move) }
+                }
+                hits[key] = hit
+            } else {
+                begin(
+                    key, pitch: Double(pitch), x: keymap.chordLane(for: pitch).map(keymap.center) ?? 0.5,
+                    y: 0.36 + Double(n) * 0.06, pressure: 0.43, input: .chords, chordLevel: level)
+            }
+        }
+    }
+
+    func begin(
+        _ key: InputID, pitch: Double, x: Double, y: Double, pressure: Double, input: Routing,
+        chordLevel: Double? = nil
+    ) {
         guard hits[key] == nil else { return }
         stopAudition()
         serial += 2
@@ -451,10 +625,15 @@ enum InputID: Hashable {
         for i in layers.indices where !layers[i].route.allows(input) { layers[i].enabled = false }
         let hit = Hit(
             id: serial, pitch: pitch, velocity: velocity, pressure: pressure, slide: y, x: x, layers: layers,
-            source: keymap, input: input)
+            source: keymap, input: input, chordLevel: chordLevel)
         hits[key] = hit
+        guard !arp.captures(hit) else { return }
+        playDirect(hit)
+    }
+    private func playDirect(_ hit: Hit) {
         sound(hit, .on)
-        midi.begin(hit.id, pitch: pitch, velocity: velocity, pressure: pressure, slide: y)
+        midi.begin(hit.id, pitch: hit.pitch, velocity: hit.velocity, pressure: hit.pressure, slide: hit.slide)
+        if flow.enabled { flowTrace.add(hit, at: ProcessInfo.processInfo.systemUptime) }
     }
     private func sound(_ hit: Hit, _ kind: BeatEvent.Kind) {
         let event = BeatEvent(beat: 0, kind: kind, hit: hit)
@@ -464,28 +643,58 @@ enum InputID: Hashable {
     private func configure(seed: Int? = nil, stop: Bool = false) {
         player.configure(
             HandConfig(
-                map: keymap, layers: scene.layers, settings: neural, free: bendFree, pedal: sustain,
-                pitchHeld: pitchHeld, pressureCurve: pressureCurve, palette: scene.palette, blend: scene.blend),
+                map: keymap, layers: scene.layers, settings: neural, free: bendFree, pedal: sustain && !arp.capturesPad,
+                pitchHeld: pitchHeld, splitOctaves: splitOctaves, pressureCurve: pressureCurve,
+                palette: scene.palette, blend: scene.blend),
             seed: seed, stop: stop)
     }
     private func mirror(_ changes: [HandPipeline.Change], _ active: [Int: Hit]) {
         clicks.consume(changes, active: active)
         for batch in changes {
+            if batch.contactsOnly { continue }
+            if batch.isArp {
+                arpStep = batch.arpStep
+                arpScore = batch.arpScore
+            }
+            if let meter = batch.meter {
+                flowTrace.meter = meter
+                let held = flow.latch && meter.running && !loop.playing ? Int(meter.bpm.rounded()) : nil
+                if held != latchedTempo { latchedTempo = held }
+            }
             for event in batch.events {
                 let hit = event.hit
+                if batch.isArp {
+                    arpVoice = event.kind == .off ? nil : hit
+                }
+                if flow.enabled && (event.kind == .on || event.repeatAttack || (event.kind == .move && hit.strikes != nil)) {
+                    flowTrace.add(hit, at: batch.time)
+                }
+                // Drum lanes are unpitched and must not steal MPE channels.
+                if hit.flowPart == .rhythm {
+                    loop.record(event, at: batch.time)
+                    continue
+                }
                 let (pressure, slide) = hit.mpeExpression(route: mpeRoute)
                 if event.kind == .off {
                     midi.end(hit.id)
                 } else if event.kind == .on || event.repeatAttack
                     || (hit.strikes != nil && hit.source?.mode == .snap)
                 {
+                    let backing = hit.flowPart != nil
+                    let velocity = backing ? hit.velocity * unit(flow.mix) : hit.velocity
                     midi.begin(
-                        hit.id, pitch: hit.soundingPitch, velocity: hit.velocity, pressure: pressure, slide: slide)
+                        hit.id, pitch: hit.soundingPitch, velocity: velocity, pressure: pressure, slide: slide,
+                        accompaniment: backing)
                 } else {
                     midi.move(hit.id, pitch: hit.soundingPitch, pressure: pressure, slide: slide)
                 }
                 loop.record(event, at: batch.time)
             }
+        }
+        if neural.lfoSource == .hold,
+            let hz = active.first?.value.neural?.articulation?.lfo?.hz {
+            let rounded = (Double(hz) * 10).rounded() / 10
+            if heldMotionHz != rounded { heldMotionHz = rounded }
         }
         if !active.isEmpty { stopAudition() }
         hits = hits.filter {
@@ -507,6 +716,7 @@ enum InputID: Hashable {
             return
         }
         guard let hit = hits.removeValue(forKey: key) else { return }
+        guard !arp.captures(hit) else { return }
         if sustain && !immediate {
             if pedaled.count >= 32 { finish(pedaled.removeFirst()) }
             pedaled.append(hit)
@@ -575,14 +785,21 @@ extension Studio {
             self?.timbreBank = bank.palettes
             self?.metalTimbres = bank.usedMetal
             self?.surveying = false
+            if let self, self.creatingDiscovery {
+                self.creatingDiscovery = false
+                if self.discovering && !self.timbreBank.isEmpty { self.createDiscovery() }
+            }
         }
     }
 
     func toggleDiscovery() {
         stopAudition()
+        live.active = false
+        creatingDiscovery = false
         discovering.toggle()
         if discovering {
             showingPressure = false
+            showingDuet = false
             prepareTimbres()
         }
         comparison.removeAll()
@@ -602,9 +819,19 @@ extension Studio {
         saveDiscovery()
     }
 
+    /// Make always draws from the current ratings. Browsing forward after
+    /// Back still recalls the exact patch for a two-way comparison.
+    func createDiscovery() {
+        live.active = false
+        if !discovering { toggleDiscovery() }
+        ahead.removeAll()
+        browse(forward: true)
+    }
+
     func browse(forward: Bool) {
         if forward {
             guard !timbreBank.isEmpty else {
+                creatingDiscovery = discovering
                 prepareTimbres()
                 return
             }
@@ -632,8 +859,20 @@ extension Studio {
             return
         }
         guard discovering, mayAudition else { return }
+        startPreview()
+    }
+
+    func auditionClick(_ stage: Int) {
+        guard mayAudition, (1...2).contains(stage) else { return }
+        stopAudition()
+        startPreview(stage: stage)
+    }
+
+    private func startPreview(stage: Int? = nil) {
+        if flow.enabled { player.cancelDuet() }
         auditionHand = HandEngine()
         auditionHand.serial = 100_000_000
+        auditionHand.transport = FlowTransport(bpm: loop.bpm)
         auditionHand.config = HandConfig(
             map: keymap, layers: scene.layers, settings: neural, pressureCurve: pressureCurve, palette: scene.palette,
             blend: scene.blend)
@@ -644,10 +883,29 @@ extension Studio {
                 timer.invalidate()
                 return
             }
-            self.previewFrame(ProcessInfo.processInfo.systemUptime - start)
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            if let stage { self.previewClick(stage, at: elapsed) }
+            else { self.previewFrame(elapsed) }
         }
         auditionTimer = timer
         RunLoop.main.add(timer, forMode: .common)
+    }
+
+    // Hold the exact same contact and calibrated load across the two
+    // thresholds. Preview is local only and never goes to the looper or MIDI.
+    private func previewClick(_ target: Int, at time: Double) {
+        let duration = target == 2 ? 2.8 : 1.8
+        guard time < duration, mayAudition else { return stopAudition() }
+        let stage = time < 0.45 || time > duration - 0.32 ? 0 : target == 2 && time >= 1.20 && time < 2.1 ? 2 : 1
+        let previous = hits[.audition]?.neural?.click?.stage ?? 0
+        if previous < stage { clicks.preview(stage) }
+        auditionHand.config.settings = neural
+        let finger = PadFinger(
+            id: 1, x: keymap.center(min(keymap.scale.steps.count, keymap.count - 1)), y: 0.48,
+            pressure: 0.74, area: 0.36, deepPress: stage == 2 ? 1 : 0,
+            timestamp: time, pressureStage: stage)
+        for e in auditionHand.frame([finger], at: time) { perform(e, on: ptr) }
+        hits[.audition] = auditionHand.active[1]
     }
 
     private func previewFrame(_ time: Double) {

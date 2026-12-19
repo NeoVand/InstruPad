@@ -5,36 +5,53 @@ struct SoundPanel: View {
     var body: some View {
         let preset = Scene.library[s.preset]
         VStack(spacing: 0) {
-            Etch("Sound", 13, 2.5)
-            Spacer(minLength: 3)
-            HStack(spacing: 0) {
-                MetalKnob("Timbre", $s.scene.tone, preset.tone, 93, glass: true)
-                VStack(spacing: 12) {
-                    envelope.frame(height: 36).padding(.horizontal, 9).padding(.vertical, 5)
-                    HStack(spacing: 0) {
-                        MetalKnob("Attack", $s.scene.attack, preset.attack, 46)
-                        MetalKnob("Release", $s.scene.release, preset.release, 46)
-                        MetalKnob("Vibrato", $s.scene.vibrato, preset.vibrato, 46)
+            HStack(spacing: 8) {
+                SectionTitle(.sound)
+                Spacer()
+                Button {
+                    s.splitOctaves.toggle()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "rectangle.split.1x2").font(.system(size: 14, weight: .medium))
+                        Text("Octave split").font(.system(size: 13, weight: .semibold))
+                        KeyMark("\\", size: 11)
                     }
-                }.frame(width: 185)
+                    .foregroundStyle(s.splitOctaves ? Color.moss : Color.pearl)
+                    .padding(.leading, 11).padding(.trailing, BankControl.inset)
+                    .frame(height: BankControl.height).contentShape(Rectangle())
+                }.buttonStyle(HardwareKey(lit: s.splitOctaves))
+                    .accessibilityLabel("Octave split").accessibilityValue(s.splitOctaves ? "On" : "Off")
+                    .help("Play one octave higher on the upper half of the trackpad.    Backslash")
+            }.frame(height: BankControl.height)
+            Spacer(minLength: 7)
+            HStack(spacing: 0) {
+                MetalKnob("Timbre", $s.scene.tone, preset.tone, 102, glass: true).frame(width: 106)
+                VStack(spacing: 12) {
+                    envelope.frame(height: 44).padding(.leading, 14).padding(.trailing, 7)
+                    HStack(spacing: 0) {
+                        MetalKnob("Attack", $s.scene.attack, preset.attack, 50)
+                        MetalKnob("Release", $s.scene.release, preset.release, 50)
+                        MetalKnob("Vibrato", $s.scene.vibrato, preset.vibrato, 50)
+                    }
+                }
             }
-            Spacer(minLength: 4)
-            Groove()
-            Spacer(minLength: 6)
-            HStack(spacing: 6) {
-                Selector(name: "Root note", value: pitchNames[s.keymap.root]) {
+            Spacer(minLength: 10)
+            HStack(spacing: 0) {
+                Selector(name: "Root note", value: pitchNames[s.keymap.root], width: 56) {
                     ForEach(pitchNames.indices, id: \.self) { i in
                         ChoiceRow(pitchNames[i], selected: s.keymap.root == i) { s.keymap.root = i }
                     }
                 }
-                Selector(name: "Scale", value: s.keymap.scale.rawValue) {
+                Spacer(minLength: 8)
+                Selector(name: "Scale", value: s.keymap.scale.rawValue, width: 154) {
                     ForEach(Scale.allCases, id: \.self) { scale in
                         ChoiceRow(scale.rawValue, selected: s.keymap.scale == scale, steps: scale.steps) {
                             s.keymap.scale = scale
                         }
                     }
                 }
-                Selector(name: "Pitch mode", value: s.keymap.mode.rawValue) {
+                Spacer(minLength: 8)
+                Selector(name: "Pitch mode", value: s.keymap.mode.rawValue, width: 88) {
                     ForEach(PitchMode.allCases, id: \.self) { mode in
                         ChoiceRow(mode.rawValue, mode.caption, selected: s.keymap.mode == mode) {
                             s.keymap.mode = mode
@@ -43,19 +60,14 @@ struct SoundPanel: View {
                 }
             }
             Spacer(minLength: 4)
-            HStack(spacing: 9) {
-                Etch("Octave", 10, 1.1)
+            HStack(spacing: 8) {
+                Etch("Octave", 11, 1.1).foregroundStyle(Color.muted)
+                Spacer()
                 KeyMark("Z")
-                ForEach(-2...2, id: \.self) { oct in
-                    Button {
-                        s.keymap.octave = oct
-                    } label: {
-                        Text(oct > 0 ? "+\(oct)" : "\(oct)").frame(width: 31, height: 23)
-                    }.buttonStyle(HardwareKey(lit: oct == s.keymap.octave))
-                }
+                OctaveControl(name: "Keyboard and trackpad", octave: $s.keymap.octave, tint: .moss)
                 KeyMark("X")
             }
-        }.padding(.horizontal, 18).padding(.vertical, 16)
+        }
     }
 
     private var envelope: some View {
@@ -68,23 +80,30 @@ struct SoundPanel: View {
                 let peak = CGPoint(x: (0.06 + attack * 0.34) * w, y: 2)
                 let plateau = CGPoint(x: w * (0.89 - release * 0.36), y: h * 0.36)
                 let end = CGPoint(x: w, y: h)
-                var path = Path()
-                path.move(to: CGPoint(x: 0, y: h))
-                path.addQuadCurve(to: peak, control: CGPoint(x: peak.x * 0.5, y: 3))
-                path.addQuadCurve(to: plateau, control: CGPoint(x: peak.x + 7, y: plateau.y))
-                path.addQuadCurve(to: end, control: CGPoint(x: plateau.x + 13, y: h))
-                let tint = Bank.sound.light
-                ctx.fill(
-                    path,
-                    with: .linearGradient(
-                        Gradient(colors: [tint.opacity(0.27 + 0.4 * intensity), .clear]), startPoint: .zero,
-                        endPoint: CGPoint(x: 0, y: h)))
-                ctx.stroke(path, with: .color(tint.opacity(0.09 + 0.17 * intensity)), lineWidth: 4.5)
-                ctx.stroke(
-                    path,
-                    with: .linearGradient(
-                        Gradient(colors: [.moss, .pearl, tint]),
-                        startPoint: .zero, endPoint: end), lineWidth: 1.45)
+                // Thin contours track the same attack and release times at
+                // successively lower amplitudes, like the pressure trace.
+                let tint = Color.apricot
+                for i in 0...13 {
+                    let gain = 1 - Double(i) / 14
+                    func level(_ y: Double) -> Double { h - (h - y) * gain }
+                    var path = Path()
+                    path.move(to: CGPoint(x: 0, y: h))
+                    path.addQuadCurve(
+                        to: CGPoint(x: peak.x, y: level(peak.y)), control: CGPoint(x: peak.x * 0.52, y: level(3)))
+                    path.addQuadCurve(
+                        to: CGPoint(x: plateau.x, y: level(plateau.y)),
+                        control: CGPoint(x: peak.x + 12, y: level(plateau.y)))
+                    path.addQuadCurve(to: end, control: CGPoint(x: plateau.x + 13, y: h))
+                    if i == 0 {
+                        ctx.fill(
+                            path,
+                            with: .linearGradient(
+                                Gradient(colors: [tint.opacity(0.20 + 0.25 * intensity), .clear]), startPoint: .zero,
+                                endPoint: CGPoint(x: 0, y: h)))
+                    }
+                    let strength = i == 0 ? 1.0 : gain * (0.38 + intensity * 0.28)
+                    ctx.stroke(path, with: .color(tint.opacity(strength)), lineWidth: i == 0 ? 1.65 : 0.75)
+                }
                 for p in [peak, plateau] {
                     let glow = CGRect(x: p.x - 10, y: p.y - 10, width: 20, height: 20)
                     let light = Gradient(colors: [.white, .sunlight, .sunlight.opacity(0.19), .clear])
@@ -106,42 +125,64 @@ struct EffectsPanel: View {
     ]
     var body: some View {
         let preset = Scene.library[s.preset]
-        VStack(spacing: 2) {
-            Etch("Effects", 13, 2.5)
-            Spacer(minLength: 2)
+        VStack(spacing: 0) {
+            HStack {
+                SectionTitle(.effects)
+                Spacer()
+                EffectSwitch(name: "Echo", key: ".", bypassed: $s.echoBypassed)
+            }.frame(height: BankControl.height)
+            Spacer(minLength: 6)
             HStack(spacing: 0) {
-                MetalKnob("Reverb", $s.scene.reverb, preset.reverb, 77, glass: true)
-                MetalKnob("Drive", $s.scene.drive, preset.drive, 61)
-                MetalKnob("Compress", $s.scene.compression, preset.compression, 61)
+                MetalKnob("Reverb", $s.scene.reverb, preset.reverb, 75, glass: true)
+                MetalKnob("Drive", $s.scene.drive, preset.drive, 75)
+                MetalKnob("Compress", $s.scene.compression, preset.compression, 75)
             }
             Spacer(minLength: 0)
             Reflections(delay: Double(s.parameters.delaySeconds), mix: Double(s.parameters.delay), feedback: s.scene.feedback)
-                .frame(height: 15).padding(.horizontal, 15)
+                .frame(height: 21)
             Spacer(minLength: 0)
             HStack(spacing: 0) {
-                MetalKnob("Echo", $s.scene.delay, preset.delay, 77, glass: true)
-                    .modifier(EffectSwitch(name: "Echo", key: ".", bypassed: $s.echoBypassed))
-                MetalKnob("Feedback", $s.scene.feedback, preset.feedback, 61)
-                VStack(spacing: 7) {
-                    Etch("Delay", 10, 1)
-                    Selector(name: "Beat division", value: times[s.scene.delayBeats] ?? "Custom") {
+                MetalKnob("Echo", $s.scene.delay, preset.delay, 75, glass: true)
+                    .opacity(s.echoBypassed ? 0.48 : 1)
+                MetalKnob("Feedback", $s.scene.feedback, preset.feedback, 75)
+                VStack(alignment: .trailing, spacing: 7) {
+                    Etch("Delay", 11, 1).foregroundStyle(Color.muted).padding(.trailing, BankControl.inset)
+                    Selector(
+                        name: "Beat division", value: times[s.scene.delayBeats] ?? "Custom", glass: true,
+                        width: BankControl.width, trailing: true
+                    ) {
                         ForEach(times.keys.sorted(), id: \.self) { key in
                             ChoiceRow(
                                 times[key] ?? "", String(format: "%.0f ms", 60000 * key / Double(s.loop.bpm)),
-                                selected: key == s.scene.delayBeats, symbol: "metronome"
+                                selected: key == s.scene.delayBeats
                             ) { s.scene.delayBeats = key }
                         }
                     }
-                    Text("\(Int(s.parameters.delaySeconds*1000)) ms").monospacedDigit().font(.system(size: 12))
-                }.frame(width: 105)
+                    Text("\(Int(s.parameters.delaySeconds*1000)) ms").monospacedDigit()
+                        .font(.system(size: 13)).foregroundStyle(Color.muted).padding(.trailing, BankControl.inset)
+                }.frame(maxWidth: .infinity, alignment: .trailing)
             }
-        }.padding(.horizontal, 18).padding(.vertical, 16)
+        }
     }
 }
 
 struct Mixer: View {
     @Bindable var s: Studio
+    @State private var previousChords = Scene.chordTrim
     var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                SectionTitle(.mixer)
+                Spacer()
+                KeyMark("↓↑").padding(.trailing, BankControl.inset)
+                    .help("Adjust master volume with the arrow keys")
+            }.frame(height: BankControl.height)
+            Spacer(minLength: 9)
+            channels.frame(maxHeight: 210)
+        }
+    }
+
+    private var channels: some View {
         HStack(spacing: 0) {
             ForEach(0..<3, id: \.self) { i in
                 VStack(spacing: 10) {
@@ -151,7 +192,9 @@ struct Mixer: View {
                         HStack(spacing: 6) {
                             SignalLamp(on: s.scene.layers[i].enabled).frame(width: 9, height: 9)
                             Etch(["A", "B", "C"][i], 13, 1)
-                        }.frame(width: 50, height: 22).contentShape(Rectangle())
+                        }
+                        .foregroundStyle(s.scene.layers[i].enabled ? Bank.layer(i).light : Color.muted)
+                        .frame(width: 50, height: 22).contentShape(Rectangle())
                     }.help("Toggle \(s.scene.layers[i].name)")
                     VerticalFader(
                         $s.scene.layers[i].gain, reset: Scene.library[s.preset].layers[i].gain,
@@ -159,38 +202,50 @@ struct Mixer: View {
                     )
                     .accessibilityLabel("Layer " + ["A", "B", "C"][i] + " level")
                 }.frame(maxWidth: .infinity).environment(\.bank, .layer(i))
-                Groove(vertical: true).padding(.vertical, 9)
             }
             VStack(spacing: 10) {
-                HStack(spacing: 5) {
-                    Etch("Master", 11, 0.7).fixedSize()
-                    KeyMark("↓↑", size: 11)
-                }.frame(height: 22)
+                Button {
+                    if s.chordMix > 0 {
+                        previousChords = s.chordMix
+                        s.chordMix = 0
+                    } else { s.chordMix = previousChords }
+                } label: {
+                    Etch("Chords", 11, 0.5).fixedSize()
+                        .foregroundStyle(s.chordMix > 0 ? Color.pearl : Color.muted.opacity(0.65))
+                        .strikethrough(s.chordMix == 0)
+                        .frame(width: 58, height: 22).contentShape(Rectangle())
+                }.help("Mute or restore chords. Keys 1–7 still guide the harmony.")
+                    .accessibilityLabel(s.chordMix > 0 ? "Mute chords" : "Unmute chords")
+                VerticalFader($s.chordMix, reset: Scene.chordTrim, label: "Chords")
+                    .accessibilityLabel("Chord volume").help("Keys 1–7 and recorded chords    ⌥↓  ⌥↑")
+            }.frame(minWidth: 61, maxWidth: .infinity)
+            VStack(spacing: 10) {
+                Etch("Master", 11, 0.5).fixedSize().frame(height: 22).padding(.trailing, 14)
                 HStack(spacing: 0) {
                     VerticalFader($s.volume, reset: 0.74, label: "Master").accessibilityLabel("Master volume")
                     ReactiveLight(source: .signal(.master), meter: true) { level in
                         Canvas { ctx, size in
-                            let step = size.height / 22
-                            for i in 0..<22 {
+                            let count = 26
+                            let step = size.height / Double(count)
+                            for i in 0..<count {
+                                let active = Double(i) / Double(count) < level
+                                let shade: Color = i >= 23 ? .apricot : i >= 18 ? .skyBlue : .moss
                                 let rect = CGRect(
-                                    x: 0, y: size.height - step * CGFloat(i + 1), width: size.width,
-                                    height: step * 0.65)
-                                let on = Double(i) / 22 < level
-                                ctx.fill(
-                                    Path(roundedRect: rect, cornerRadius: 1.5),
-                                    with: .color(
-                                        on ? (i > 19 ? .orange : i > 14 ? .moss : .cyan) : Color.white.opacity(0.12)))
+                                    x: 0, y: size.height - step * Double(i + 1), width: size.width,
+                                    height: step * 0.67)
+                                ctx.fill(Path(roundedRect: rect, cornerRadius: 1.5),
+                                         with: .color(active ? shade : Color.muted.opacity(0.20)))
                             }
-                        }.frame(width: 7).padding(.vertical, 10)
+                        }.frame(width: 8).padding(.leading, 6).padding(.vertical, 8)
                     }
                 }
-            }.frame(minWidth: 87, maxWidth: .infinity)
-        }.padding(.horizontal, 18).padding(.top, 17).padding(.bottom, 20)
+            }.frame(minWidth: 75, maxWidth: .infinity)
+        }
     }
 }
 
 /// A four-second diagram. Tap spacing comes from the tempo-synced delay,
-/// repeat height from the mix and feedback, and brightness from the return.
+/// dot size from mix and feedback, and brightness from the return.
 private struct Reflections: View {
     let delay, mix, feedback: Double
 
@@ -200,17 +255,32 @@ private struct Reflections: View {
                 let center = 0.5 * size.height
                 let width = size.width - 8
                 let pitch = max(5, width * delay / 4)
-                var line = Path()
-                line.move(to: CGPoint(x: 4, y: center))
-                line.addLine(to: CGPoint(x: width + 4, y: center))
-                context.stroke(line, with: .color(.pearl.opacity(0.12)), lineWidth: 0.75)
+                // The ribbon spreads with the delay level. The tap points
+                // below retain the exact time and attenuation of each echo.
+                let colors = Gradient(colors: [.moss, .skyBlue])
+                let ribbon = GraphicsContext.Shading.linearGradient(
+                    colors, startPoint: .zero, endPoint: CGPoint(x: width, y: center))
+                for strand in 0...10 {
+                    let f = Double(strand) / 5 - 1
+                    var path = Path()
+                    for i in 0...100 {
+                        let t = Double(i) / 100
+                        let spread = sin(.pi * t) * (0.6 * sqrt(mix) + 0.4 * level)
+                        let bend = sin(8 * .pi * t + f * 1.54) + 0.5 * cos(6 * .pi * t - f)
+                        let p = CGPoint(x: t * width + 4, y: center + bend * spread * center * 0.66)
+                        if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+                    }
+                    context.opacity = strand == 5 ? 0.72 : 0.22
+                    context.stroke(path, with: ribbon, lineWidth: strand == 5 ? 1 : 0.65)
+                }
+                context.opacity = 1
                 for i in 0...Int(width / pitch) {
                     let x = 4 + pitch * Double(i)
                     let amount = i == 0 ? 1 : mix * pow(feedback, Double(i - 1))
                     guard amount > 0.0005 else { break }
                     let strength = sqrt(amount)
-                    let r = center * strength
-                    let tint = i == 0 ? Color.pearl : Color.moss
+                    let r = 1.0 + 1.8 * strength
+                    let tint = i == 0 ? Color.moss : Color.skyBlue
                     let glow = Gradient(colors: [tint.opacity(strength * (0.4 + level * 0.6)), .clear])
                     let point = CGPoint(x: x, y: center)
                     let flare = CGRect(x: x - 8, y: center - 8, width: 16, height: 16)
@@ -219,8 +289,8 @@ private struct Reflections: View {
                         with: .radialGradient(
                             glow,
                             center: point, startRadius: 0, endRadius: 8))
-                    let tap = CGRect(x: x - 1, y: center - r, width: 2, height: 2 * r)
-                    context.fill(Path(roundedRect: tap, cornerRadius: 1), with: .color(tint))
+                    let tap = CGRect(x: x - r, y: center - r, width: 2 * r, height: 2 * r)
+                    context.fill(Path(ellipseIn: tap), with: .color(tint.opacity(strength)))
                 }
             }
         }

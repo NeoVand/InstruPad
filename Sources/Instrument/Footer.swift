@@ -5,19 +5,16 @@ struct Footer: View {
     private var loop: Looper { s.loop }
     @State private var confirmClear = false
     var body: some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 0) {
             DiscoveryBar(s: s)
-            Spacer(minLength: 2)
-            Groove()
-                .overlay {
-                    ReactiveLight(source: .signal(.beat)) { amount in
-                        Capsule().fill(loop.recording ? Color.red : Color.moss)
-                            .frame(height: 2).shadow(color: .white, radius: 2).opacity(amount)
-                    }
-                }
-            Spacer(minLength: 1)
-            HStack(spacing: 10) {
-                Etch("Loop", 12, 2)
+            Spacer(minLength: 10)
+            ReactiveLight(source: .signal(.beat)) { amount in
+                Capsule().fill(loop.recording ? Color.red : Color.moss)
+                    .frame(height: 2).shadow(color: .white, radius: 2).opacity(amount)
+            }
+            Spacer(minLength: 10)
+            HStack(spacing: 8) {
+                SectionTitle(.loop)
                 status
                 Button {
                     s.loop.undo()
@@ -37,65 +34,69 @@ struct Footer: View {
                     }
                 }
                 .disabled(loop.count == 0 || s.exporting).help("Export loop as WAV")
-            }.frame(height: 26)
+            }.frame(height: 28)
             if loop.count > 0 || loop.armed || loop.playing {
                 LoopMap(loop: loop, keymap: s.keymap, takeCount: loop.count).equatable()
             }
-            Spacer(minLength: 0)
-            HStack(spacing: 11) {
+            Spacer(minLength: 6)
+            HStack(spacing: 0) {
                 Button {
                     loop.toggleRecord()
                 } label: {
                     HStack(spacing: 9) {
-                        Circle().fill(loop.recording ? .red : Color.sunlight).frame(width: 14, height: 14)
-                            .overlay(Circle().stroke(.black.opacity(0.36)))
-                            .shadow(color: loop.recording ? .red : .sunlight, radius: loop.armed ? 10 : 4)
+                        Circle().fill(loop.recording ? .red : Color(hex: 0xff887e))
+                            .overlay(Circle().fill(.white.opacity(0.62)).scaleEffect(0.43))
+                            .frame(width: 13, height: 13)
+                            .shadow(color: .red.opacity(loop.armed ? 1 : 0.6), radius: loop.armed ? 10 : 5)
                         KeyMark("R")
-                    }.frame(width: 65, height: 35)
+                    }.frame(width: 80, height: 39)
                 }.buttonStyle(HardwareKey(lit: loop.armed)).help("Record a pass    R")
+                Spacer(minLength: 7)
                 Button {
                     loop.stop()
                 } label: {
-                    Image(systemName: "square.fill").frame(width: 46, height: 35)
+                    Image(systemName: "square.fill").frame(width: 39, height: 39)
                 }
                 .buttonStyle(HardwareKey()).help("Stop loop")
+                Spacer(minLength: 7)
                 Button {
                     s.playStop()
                 } label: {
                     HStack(spacing: 9) {
                         Image(systemName: loop.playing ? "pause.fill" : "play.fill")
                         KeyMark("P")
-                    }.frame(width: 65, height: 35)
+                    }.frame(width: 80, height: 39)
                 }.buttonStyle(HardwareKey(lit: loop.playing)).help("Play or stop. An empty loop plays a demo.    P")
+                Spacer(minLength: 7)
                 Button {
                     loop.metronome.toggle()
                 } label: {
                     HStack(spacing: 7) {
                         Image(systemName: "metronome").font(.system(size: 17))
                         KeyMark("M")
-                    }.frame(width: 61, height: 35)
+                    }.frame(width: 72, height: 39)
                 }.buttonStyle(HardwareKey(lit: loop.metronome)).help("Metronome    M")
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 7)
             HStack(spacing: 10) {
                 Button {
-                    s.tempo(loop.bpm - 1)
+                    s.tempo(s.performanceTempo - 1)
                 } label: {
-                    Image(systemName: "minus").frame(width: 25, height: 25)
+                    Image(systemName: "minus").frame(width: 32, height: 32)
                 }
                 .buttonStyle(HardwareKey())
-                Selector(name: "Tempo", value: "\(loop.bpm) BPM") {
+                Selector(name: "Tempo", value: "\(s.performanceTempo) BPM") {
                     ForEach([60, 72, 80, 90, 96, 105, 110, 120, 128, 135, 140, 160, 180], id: \.self) { v in
-                        ChoiceRow("\(v) BPM", selected: loop.bpm == v, symbol: "metronome") { s.tempo(v) }
+                        ChoiceRow("\(v) BPM", selected: s.performanceTempo == v) { s.tempo(v) }
                     }
                 }
                 Button {
-                    s.tempo(loop.bpm + 1)
+                    s.tempo(s.performanceTempo + 1)
                 } label: {
-                    Image(systemName: "plus").frame(width: 25, height: 25)
+                    Image(systemName: "plus").frame(width: 32, height: 32)
                 }
                 .buttonStyle(HardwareKey())
-                Groove(vertical: true).frame(height: 22)
+                Spacer(minLength: 3)
                 Selector(
                     name: "Loop length, demos and takes", value: "\(loop.bars) bar" + (loop.bars == 1 ? "" : "s")
                 ) {
@@ -106,23 +107,22 @@ struct Footer: View {
                     }
                     Divider()
                     if loop.instruments.contains(where: { !$0.isOriginal }) {
-                        ChoiceRow("Restore recorded instruments", symbol: "arrow.uturn.backward") {
+                        ChoiceRow("Restore recorded instruments", symbol: "arrow.counterclockwise") {
                             loop.restoreInstruments()
                         }
                     }
-                    ChoiceRow("Undo last take    ⌘Z") { loop.undo() }.disabled(loop.count == 0)
-                    ChoiceRow("Export WAV…") { s.export() }.disabled(loop.count == 0 || s.exporting)
-                    ChoiceRow(s.scene.name == Scene.undertow.name ? "Load Undertow demo" : "Load La Jolla demo") {
+                    ChoiceRow("Undo last take    ⌘Z", symbol: "arrow.uturn.backward") { loop.undo() }.disabled(loop.count == 0)
+                    ChoiceRow("Export WAV…", symbol: "square.and.arrow.up") { s.export() }.disabled(loop.count == 0 || s.exporting)
+                    ChoiceRow(s.scene.name == Scene.undertow.name ? "Load Undertow demo" : "Load La Jolla demo", symbol: "play.circle") {
                         s.demo()
                     }
                     .disabled(loop.count > 0)
-                    ChoiceRow("Load pressure & tremolo study") { s.expressionStudy() }.disabled(
+                    ChoiceRow("Load pressure & tremolo study", symbol: "waveform.path.ecg") { s.expressionStudy() }.disabled(
                         loop.count > 0 || loop.playing || loop.armed)
                     ChoiceRow("Clear loop…", symbol: "trash") { confirmClear = true }.disabled(loop.count == 0)
                 }
             }
-            Spacer(minLength: 1)
-        }.padding(.horizontal, 19).padding(.vertical, 12)
+        }
             .alert("Clear all recorded takes?", isPresented: $confirmClear) {
                 Button("Cancel", role: .cancel) {}
                 Button("Clear loop", role: .destructive) { loop.load([]) }
@@ -158,7 +158,7 @@ struct Footer: View {
                     } else if loop.count > 0 {
                         Text("\(loop.count) take" + (loop.count == 1 ? "" : "s"))
                     } else {
-                        Text("No takes").foregroundStyle(.secondary)
+                        Text("No takes").foregroundStyle(Color.muted)
                     }
                 }.font(.system(size: 12, weight: .medium, design: .rounded)).monospacedDigit().lineLimit(1)
             }

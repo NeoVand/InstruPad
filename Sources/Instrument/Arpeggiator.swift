@@ -1,0 +1,340 @@
+import Foundation
+
+enum ArpSource: String, CaseIterable, Codable {
+    case chords = "Chords", keyboard = "Keyboard", touch = "Touch", all = "All"
+
+    var includesPad: Bool { self == .touch || self == .all }
+    func accepts(_ input: Routing) -> Bool {
+        switch input {
+        case .pad: return includesPad
+        case .chords: return self != .touch
+        case .keys: return self == .keyboard || self == .all
+        default: return false
+        }
+    }
+
+    var hint: String {
+        switch self {
+        case .chords: return "Hold 1–7 for a run. Play the melody freely on the pad."
+        case .keyboard: return "Play a chord or hold several Mac keys. The pad stays free."
+        case .touch: return "Press and slide to shape the run. Mac keys play normally."
+        case .all: return "Combine fingertips and Mac keys in one pattern."
+        }
+    }
+}
+
+enum ArpRate: String, CaseIterable, Codable {
+    case quarter = "1/4", eighth = "1/8", eighthTriplet = "1/8 T", sixteenth = "1/16"
+    case sixteenthTriplet = "1/16 T", thirtySecond = "1/32", thirtySecondTriplet = "1/32 T", sixtyFourth = "1/64"
+
+    var stepsPerBeat: Int {
+        switch self {
+        case .quarter: return 1
+        case .eighth: return 2
+        case .eighthTriplet: return 3
+        case .sixteenth: return 4
+        case .sixteenthTriplet: return 6
+        case .thirtySecond: return 8
+        case .thirtySecondTriplet: return 12
+        case .sixtyFourth: return 16
+        }
+    }
+    var triplet: Bool { stepsPerBeat.isMultiple(of: 3) }
+}
+
+enum ArpPattern: String, CaseIterable, Codable {
+    case up = "Up", down = "Down", bounce = "Up / down", ends = "Repeat ends", random = "Random", played = "As played"
+}
+
+enum ArpStyle: String, CaseIterable, Codable {
+    case straight = "Straight", converge = "Converge", diverge = "Diverge", pinky = "Pinky", thumb = "Thumb"
+}
+
+struct ArpSettings: Equatable, Codable {
+    var enabled = false
+    var source = ArpSource.chords
+    var pattern = ArpPattern.bounce
+    var style = ArpStyle.straight
+    var rate = ArpRate.eighth
+    var octaves = 2
+    var hold = false
+    var harmonize = true
+    var gate = 0.79
+    var swing = 0.06
+    var spread = 0.24
+    var glide = 0.0
+
+    var capturesPad: Bool { enabled && source.includesPad }
+    func captures(_ hit: Hit) -> Bool {
+        enabled && hit.flowPart == nil && source.accepts(hit.playbackInput)
+    }
+    var shuffle: Double { rate.triplet ? 0 : unit(swing) / 3 }
+
+    /// An index into the source contacts keeps each note's pressure and pitch expression intact.
+    struct Note: Equatable {
+        var index: Int
+        var pitch: Double
+    }
+
+    /// The OP-XY Agent's six patterns and secondary styles. Order, octave
+    /// expansion and the outside-in walk are shared by the player and chart.
+    func cycle(_ input: [Double], variation: Int = 0) -> [Note] {
+        var seen = Set<Int>()
+        var notes = input.enumerated().compactMap { i, pitch -> Note? in
+            guard seen.insert(Int(pitch.rounded())).inserted else { return nil }
+            return Note(index: i, pitch: pitch)
+        }
+        if pattern != .played { notes.sort { $0.pitch < $1.pitch } }
+        var run = [Note]()
+        for octave in 0..<max(1, min(4, octaves)) {
+            for note in notes {
+                let pitch = note.pitch + Double(octave * 12)
+                if (0...127).contains(pitch) { run.append(Note(index: note.index, pitch: pitch)) }
+            }
+        }
+        guard run.count > 1 else { return run }
+        switch pattern {
+        case .up, .played: break
+        case .down: run.reverse()
+        case .bounce: run += run.dropFirst().dropLast().reversed()
+        case .ends: run += run.reversed()
+        case .random:
+            var seed = UInt64(truncatingIfNeeded: variation) &+ 0x66af
+            for i in (1..<run.count).reversed() {
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                run.swapAt(i, Int(seed >> 32) % (i + 1))
+            }
+        }
+        switch style {
+        case .straight: return run
+        case .converge, .diverge:
+            var order = run.indices.map { i in run[i.isMultiple(of: 2) ? i / 2 : run.count - 1 - i / 2] }
+            if style == .diverge { order.reverse() }
+            return order
+        case .thumb, .pinky:
+            let low = style == .thumb
+            let root = run.min { low ? $0.pitch < $1.pitch : $0.pitch > $1.pitch }!
+            let others = run.filter { $0.pitch != root.pitch }
+            if others.isEmpty { return [root] }
+            return others.flatMap { low ? [root, $0] : [$0, root] }
+        }
+    }
+}
+
+/// The arpeggiator uses the gesture queue's monotonic clock. Its output is
+/// ordinary note events, so MPE, overdubs and offline bounces hear the same
+/// performance. The audio callback does no scheduling or pattern building.
+struct Arpeggiator {
+    private(set) var settings = ArpSettings()
+    private var transport = FlowTransport()
+    private var inputs: [Hit] = []
+    private var pressed = Set<Int>()
+    private var layers: [Layer] = []
+    private var anchor = 0.0
+    private var upcoming = 0
+    private var step = 0
+    private var gateEnd: Double?
+    private var slideEnd = 0.0, slideStart = 0.0, slideFrom = 0.0
+    private var nextSlide: Double?
+    private var targetPitch = 0.0
+    private var origin: Int?
+    private var previousPitch: Double?
+    private var side = 0.0
+    private(set) var sounding: Hit?
+    private(set) var score = [Double]()
+    var running: Bool { !inputs.isEmpty }
+    var playhead: Int? { running ? max(0, step - 1) : nil }
+    private var interval: Double { 60 / (Double(max(1, transport.bpm)) * Double(settings.rate.stepsPerBeat)) }
+    private func time(_ index: Int) -> Double {
+        anchor + (Double(index) + (index.isMultiple(of: 2) ? 0 : settings.shuffle)) * interval
+    }
+    var deadline: Double? {
+        guard running else { return nil }
+        return min(time(upcoming), gateEnd ?? .infinity, nextSlide ?? .infinity)
+    }
+
+    /// Release tails belong to the engine. Only one arp gate is ever open.
+    private mutating func closeGate() -> [BeatEvent] {
+        gateEnd = nil
+        nextSlide = nil
+        origin = nil
+        guard let hit = sounding else { return [] }
+        sounding = nil
+        return [BeatEvent(beat: 0, kind: .off, hit: hit)]
+    }
+
+    mutating func stop() -> [BeatEvent] {
+        inputs.removeAll()
+        pressed.removeAll()
+        previousPitch = nil
+        score.removeAll()
+        step = 0
+        return closeGate()
+    }
+
+    /// Hold remembers the full grip through a staggered release. A new grip
+    /// after lifting every finger replaces it without resetting the clock.
+    mutating func update(
+        _ next: ArpSettings, transport clock: FlowTransport, sources: [Hit], layers parts: [Layer],
+        at stamp: Double, serial: inout Int
+    ) -> [BeatEvent] {
+        var events = [BeatEvent]()
+        if settings.source != next.source || !next.enabled { events += stop() }
+        let timeChanged = transport != clock || next.rate != settings.rate || next.shuffle != settings.shuffle
+        let oldInterval = interval
+        let oldNext = time(upcoming)
+        settings = next
+        transport = clock
+        guard next.enabled else { return events }
+        let live = sources.filter(next.captures)
+        let ids = Set(live.map(\.id))
+        let wasRunning = running
+        if next.hold && !pressed.isEmpty && ids.isSubset(of: pressed) {
+            for hit in live {
+                if let i = inputs.firstIndex(where: { $0.id == hit.id }) { inputs[i] = hit }
+            }
+        } else if !next.hold || !live.isEmpty {
+            // The pad and Mac keyboard allocate IDs independently. Keep
+            // their combined press order, sorting only simultaneous arrivals.
+            inputs = inputs.compactMap { old in
+                pressed.contains(old.id) ? live.first { $0.id == old.id } : nil
+            }
+            inputs += live.filter { !pressed.contains($0.id) }.sorted { $0.id < $1.id }
+        }
+        pressed = ids
+        if !running { return events + stop() }
+
+        if !wasRunning {
+            // Start directly beneath the hand, then join the loop's grid.
+            anchor = clock.anchor ?? stamp
+            upcoming = 0
+        } else if timeChanged {
+            if let loop = clock.anchor {
+                anchor = loop
+                upcoming = max(0, Int(floor((stamp - anchor) / interval)))
+                while time(upcoming) < stamp + 0.002 { upcoming += 1 }
+            } else {
+                let remaining = max(0, (oldNext - stamp) / oldInterval)
+                anchor += stamp + remaining * interval - time(upcoming)
+            }
+        }
+        if parts != layers {
+            layers = parts
+            if var active = sounding {
+                let blend = active.blend
+                events.append(active.remix(pannedParts(), blend: blend))
+                sounding = active
+            }
+        }
+        if var hit = sounding, let contact = live.first(where: { $0.id == origin }), contact.touch != nil {
+            // Keep the current step's pitch anchor while pressure, vibrato,
+            // click layers and aftertouch continue at the full touch rate.
+            hit.pressure = contact.pressure
+            hit.touch = contact.touch
+            hit.neural = contact.neural
+            hit.slide = contact.slide
+            hit.blend = contact.blend
+            hit.x = contact.x
+            hit.upperRow = contact.upperRow
+            sounding = hit
+            events.append(BeatEvent(beat: 0, kind: .move, hit: hit))
+        }
+        return events + advance(at: stamp, serial: &serial)
+    }
+
+    private func pannedParts() -> [Layer] {
+        var parts = layers
+        for i in parts.indices { parts[i].pan += side * (1 - abs(parts[i].pan)) }
+        return parts
+    }
+
+    /// A single touch draws the same voicings as the chord row, rooted
+    /// under the finger. A second finger takes control of the pitch set.
+    private func notes() -> [ArpSettings.Note] {
+        var pitches = inputs.map(\.pitch)
+        if settings.harmonize, inputs.count == 1, let first = inputs.first,
+            first.playbackInput == .pad, let map = first.source
+        {
+            let start = Int(first.pitch.rounded())
+            let degree = ((start - map.root) % 12 + 12) % 12
+            let steps = map.scale.steps
+            if let index = steps.firstIndex(of: degree) {
+                let voicing = map.scale.harmony(index % 7)
+                for tone in voicing.dropFirst().prefix(2) {
+                    let interval = (tone - voicing[0] + 12) % 12
+                    pitches.append(Double(start + interval))
+                }
+            } else {
+                // Free bends can land outside the scale. Keep the played
+                // pitch, with two nearby in-key companions.
+                let options = (2...11).filter { steps.contains((degree + $0) % 12) }
+                for target in [4, 7] {
+                    if let interval = options.min(by: { abs($0 - target) < abs($1 - target) }) {
+                        pitches.append(Double(start + interval))
+                    }
+                }
+            }
+        }
+        var run = settings.cycle(pitches)
+        if settings.pattern == .random && !run.isEmpty && step >= run.count {
+            run = settings.cycle(pitches, variation: step / run.count)
+        }
+        return run
+    }
+
+    mutating func advance(at stamp: Double, serial: inout Int) -> [BeatEvent] {
+        guard running else { return [] }
+        var events = [BeatEvent]()
+        if let gateEnd, stamp >= gateEnd { events += closeGate() }
+        if stamp >= time(upcoming) {
+            events += closeGate()
+            let run = notes()
+            guard !run.isEmpty else { return events + stop() }
+            score = run.map(\.pitch)
+            // Late callbacks skip old deadlines rather than firing a burst.
+            let current = max(0, Int(floor((stamp - anchor) / interval)))
+            upcoming = current + 1
+            if current > 0 && time(current) > stamp { upcoming = current }
+            if time(upcoming) - stamp < 0.34 * interval { upcoming += 1 }
+            let index = step % run.count
+            let selected = run[index]
+            var hit = inputs[min(selected.index, inputs.count - 1)]
+            origin = hit.id
+            serial += 2
+            hit.id = serial
+            hit.arpeggiated = true
+            hit.strikes = nil
+            hit.phrase?.repeated = false
+            side = (step.isMultiple(of: 2) ? -1 : 1) * unit(settings.spread)
+            hit.layers = pannedParts()
+            let input = hit.playbackInput
+            for i in hit.layers.indices where !hit.layers[i].route.allows(input) { hit.layers[i].enabled = false }
+            let span = time(upcoming) - stamp
+            let length = max(0.008, span * max(0.08, unit(settings.gate)))
+            gateEnd = stamp + length
+            targetPitch = selected.pitch
+            hit.pitch = targetPitch
+            // A portamento is made of recorded pitch moves, not chromatic
+            // re-strikes. A fresh grip resets the glide's starting pitch.
+            let duration = min(length * 0.86, span * unit(settings.glide))
+            if let from = previousPitch, duration > 0.009, abs(targetPitch - from) > 0.01 {
+                slideFrom = from
+                slideStart = stamp
+                slideEnd = stamp + duration
+                nextSlide = min(slideEnd, stamp + 0.005)
+                hit.pitch = from
+            }
+            previousPitch = targetPitch
+            sounding = hit
+            step += 1
+            events.append(BeatEvent(beat: 0, kind: .on, hit: hit))
+        } else if let move = nextSlide, stamp >= move, var hit = sounding {
+            let t = unit((stamp - slideStart) / (slideEnd - slideStart))
+            hit.pitch = slideFrom + (targetPitch - slideFrom) * (t * t * (3 - 2 * t))
+            nextSlide = stamp < slideEnd ? min(slideEnd, stamp + 0.005) : nil
+            sounding = hit
+            events.append(BeatEvent(beat: 0, kind: .move, hit: hit))
+        }
+        return events
+    }
+}

@@ -67,7 +67,11 @@ extension Hit {
         var slots = SIMD3<Int>(repeating: 0)
         var count = 0
         for i in 0..<min(3, layers.count) where layers[i].enabled && layers[i].gain > 0 {
-            gains[i] = layers[i].gain
+            if flowPart != nil {
+                gains[i] = layers[i].gain / max(0.0001, flowMix ?? 0.60)
+            } else {
+                gains[i] = layers[i].gain * (chordLevel ?? 1)
+            }
             slots[count] = i
             count += 1
         }

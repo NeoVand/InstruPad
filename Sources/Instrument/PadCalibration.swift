@@ -6,12 +6,13 @@ struct PadCalibration: View {
     @AppStorage("padWidthMM") private var width = 0.0
     @AppStorage("padHeightMM") private var height = 0.0
     @AppStorage("displayWidthMM") private var display = 0.0
+    @AppStorage("padCornerRadiusMM") private var corner = 0.0
     @AppStorage("padOffsetMM") private var offset = 0.0
     @Environment(\.dismiss) private var dismiss
     @State private var edits: [String: String] = [:]
     @State private var invalid: Set<String> = []
 
-    private var automatic: Bool { width == 0 && height == 0 && display == 0 && offset == 0 }
+    private var automatic: Bool { width == 0 && height == 0 && display == 0 && offset == 0 && corner == 0 }
 
     var body: some View {
         let pad = s.padGeometry
@@ -28,8 +29,10 @@ struct PadCalibration: View {
             Groove()
             measurement("Trackpad width", $width, pad.widthMM, 20...500)
             measurement("Trackpad height", $height, pad.heightMM, 20...500)
+            measurement("Corner radius", $corner, PadGeometry.defaultCornerMM, 1...20, step: 0.25)
             measurement("Center offset", $offset, 0, -500...500)
-            Text("Use a negative offset to move left, positive to move right.")
+            Text("Corner radius starts as an estimate. Use a negative offset to move left, positive to move right.")
+                .fixedSize(horizontal: false, vertical: true)
                 .font(.caption).foregroundStyle(Color.pearl.opacity(0.74))
             if fit < 1 {
                 Label("This window fits \(Int(floor(fit * 100)))% of actual size. Enlarge it or enter full screen for more space.", systemImage: "arrow.up.left.and.arrow.down.right")
@@ -44,6 +47,7 @@ struct PadCalibration: View {
                     height = 0
                     display = 0
                     offset = 0
+                    corner = 0
                 }
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).disabled(!invalid.isEmpty)

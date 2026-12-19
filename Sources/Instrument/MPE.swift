@@ -9,6 +9,7 @@ final class MPE {
     private struct Member {
         let channel: Int
         let note: Int
+        let accompaniment: Bool
         var bend = -1, timbre = -1, pressure = -1
     }
     private var members: [Int: Member] = [:]
@@ -52,11 +53,20 @@ final class MPE {
         }
     }
 
-    func begin(_ id: Int, pitch: Double, velocity: Double, pressure: Double, slide: Double) {
+    func begin(_ id: Int, pitch: Double, velocity: Double, pressure: Double, slide: Double, accompaniment: Bool = false) {
         guard active else { return }
         if members[id] != nil { end(id) }
-        if free.isEmpty, let first = order.first { end(first) }
-        let member = Member(channel: free.removeFirst(), note: min(127, max(0, Int(pitch.rounded()))))
+        if free.isEmpty {
+            if let spare = order.first(where: { members[$0]?.accompaniment == true }) {
+                end(spare)
+            } else if accompaniment {
+                return
+            } else if let first = order.first {
+                end(first)
+            }
+        }
+        let member = Member(channel: free.removeFirst(), note: min(127, max(0, Int(pitch.rounded()))),
+                            accompaniment: accompaniment)
         order.append(id)
         members[id] = member
         expression(id, pitch: pitch, pressure: pressure, slide: slide)

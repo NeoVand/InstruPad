@@ -8,10 +8,40 @@ struct HandConfig {
     var free = false
     var pedal = false
     var pitchHeld = false
+    var splitOctaves = false
+
+    // A fresh landing uses the exact midpoint. A held contact must clear a
+    // small margin to change register, so rocking at the seam stays in tune.
+    func row(at y: Double, previous: Bool? = nil) -> Bool? {
+        guard splitOctaves else { return nil }
+        guard let previous else { return y >= 0.5 }
+        return previous ? y > 0.44 : y >= 0.56
+    }
     /// The two bundled 1.3 performances use their original dynamics.
     var pressureCurve: PressureCurve? = .gentle
     var palette: VoicePalette? = nil
     var blend: LayerBlend? = nil
+}
+
+extension Hit {
+    /// The pedal keeps a note on the mixer after lift. Apply trims and
+    /// mutes, but don't fire a new attack on a finger that's no longer down.
+    mutating func mixSustained(_ parts: [Layer]) -> BeatEvent? {
+        var sustained = layers
+        for i in layers.indices where layers[i].enabled {
+            guard parts.indices.contains(i), parts[i].enabled, parts[i].route.allows(playbackInput),
+                parts[i].patch == layers[i].patch
+            else {
+                sustained[i].enabled = false
+                continue
+            }
+            sustained[i].gain = parts[i].gain
+            sustained[i].pan = parts[i].pan
+            sustained[i].design = parts[i].design
+        }
+        guard sustained != layers else { return nil }
+        return remix(sustained, blend: blend)
+    }
 }
 
 /// Control rate only. Predictions are per contact, shared by all sounding layers.
@@ -24,12 +54,28 @@ struct HandEngine {
         var aftertouch: AftertouchTracker
         var attack: PressureAttack?
     }
-    var config = HandConfig()
+    var config = HandConfig() {
+        didSet {
+            if !config.settings.enabled || config.settings.depth == 0 || oldValue.settings.lfoSource != config.settings.lfoSource &&
+                !(oldValue.settings.lfoSource == .hand && config.settings.lfoSource == .hold) {
+                clock = MotionClock()
+            }
+        }
+    }
+    var transport = FlowTransport()
+    private var clock = MotionClock()
     private var voices = [Int: Voice]()
     private var held = [Hit]()
     private var model = GestureModel()
     private var anchors = [Int: StretchTracker]()
     private var owner: Int?
+    private var chord = Set<Int>()
+    mutating func setKeys(_ keys: [Hit]) -> Bool {
+        let next = Set(keys.lazy.filter { $0.input == .chords }.map { Int($0.pitch.rounded()) % 12 })
+        guard next != chord else { return false }
+        chord = next
+        return owner != nil
+    }
     private var previousStage = 0
     private var restingLoad = [Int: Double]()
     private var lastLoadTime = 0.0
@@ -52,6 +98,9 @@ struct HandEngine {
             edits.append(voice.hit.remix(new.layers, blend: new.blend))
             voices[id] = voice
         }
+        for i in held.indices {
+            if let edit = held[i].mixSustained(new.layers) { edits.append(edit) }
+        }
         return edits
     }
 
@@ -60,7 +109,7 @@ struct HandEngine {
         return held.map { BeatEvent(beat: 0, kind: .off, hit: $0) }
     }
 
-    mutating func frame(_ contacts: [PadFinger], at time: Double) -> [BeatEvent] {
+    mutating func frame(_ contacts: [PadFinger], at time: Double, duet: FlowMeter? = nil) -> [BeatEvent] {
         let map = config.map
         let stepped = !config.free && (map.mode == .guided || map.mode == .snap)
         let legacy = config.pressureCurve == nil
@@ -84,7 +133,11 @@ struct HandEngine {
                 }?.id
         }
         let fingers = stage > 0 ? contacts.map { $0.routingClick(to: owner) } : contacts
+        let previousHarmony = owner.flatMap { voices[$0]?.hit.neural?.click?.harmony }
         var tones = model.predict(fingers, at: time, settings: settings, mode: mode, palette: config.palette)
+        if !legacy {
+            clock.update(&tones, model: model, settings: settings, transport: transport, duet: duet, at: time)
+        }
         let bending = mode == .vibrato && settings.enabled && settings.stretchCents > 0
         anchors = anchors.filter { bending && tones[$0.key] != nil }
         let k = 1 - exp(-max(0, time - lastLoadTime) / 0.19)
@@ -124,9 +177,10 @@ struct HandEngine {
             if config.pedal {
                 // Let the last resonance decay while the pedal holds the
                 // voice. A new chord belongs to the fingers still touching.
-                if let phrase = hit.phrase, phrase.link > 0 {
+                if (hit.phrase?.link ?? 0) > 0 || hit.neural?.click?.harmony != nil {
                     hit.phrase = Phrasing(link: 0)
                     hit.neural?.handLink = nil
+                    hit.neural?.click = nil
                     hit.strikes = nil
                     events.append(BeatEvent(beat: 0, kind: .move, hit: hit))
                 }
@@ -152,14 +206,15 @@ struct HandEngine {
             var phrase = touch == nil ? nil : Phrasing(link: link)
             guard var v = voices[f.id] else {
                 serial += 2
-                let pitch = Double(map.pitch(map.index(f.x)))
+                let row = config.row(at: f.y)
+                let pitch = Double(map.pitch(map.index(f.x)) + (row == true ? 12 : 0))
                 var layers = config.layers
                 for i in layers.indices where !layers[i].route.allows(.pad) { layers[i].enabled = false }
                 let velocity = touch?.velocity ?? unit(0.35 + z * 0.53 + f.y * 0.15)
                 let hit = Hit(
                     id: serial, pitch: pitch, velocity: velocity, pressure: z, slide: f.y, x: f.x, layers: layers,
                     source: map, neural: tones[f.id], touch: touch, input: .pad, phrase: phrase,
-                    blend: config.blend)
+                    blend: config.blend, upperRow: row)
                 voices[f.id] = Voice(
                     hit: hit, guide: NoteGuide(origin: f.x, map: map), sampledAt: pitch,
                     aftertouch: AftertouchTracker(at: time),
@@ -177,20 +232,26 @@ struct HandEngine {
                 tones[f.id]?.aftertouch = v.aftertouch.follow(target, at: time)
             }
             let previous = hit.pitch
+            let wasUpper = hit.upperRow == true
             if !config.pitchHeld && tones[f.id]?.stretchCents == nil {
                 let center = model.strokeCenter(f.id)
                 let legacyAnchor =
                     legacy && map.mode == .guided && !config.free && config.settings.enabled
                     && config.settings.depth > 0
-                hit.pitch = v.guide.update(
+                hit.upperRow = config.row(at: f.y, previous: hit.upperRow)
+                let base = v.guide.update(
                     x: legacyAnchor ? (center ?? f.x) : f.x, map: map, free: config.free, time: time,
                     allowVibrato: mode == .vibrato, strokeCenter: center)
+                hit.pitch = base + (hit.upperRow == true ? 12 : 0)
             }
+            // A row crossing is discrete even with continuous horizontal
+            // tuning. Preserve the voice and let each layer articulate it.
+            let crossedRow = wasUpper != (hit.upperRow == true)
             hit.strikes = nil
             if let curve = config.pressureCurve, phrase != nil, settings.pressureRepeats.enabled {
                 // In Glide even tiny sensor noise changes the pitch. The
                 // pressure recognizer already checks continuous travel.
-                let blocked = config.pitchHeld || (stepped && previous != hit.pitch)
+                let blocked = config.pitchHeld || crossedRow || (stepped && previous != hit.pitch)
                     || tones[f.id]?.stretchCents != nil || model.rockingNow(f.id)
                 if v.attack == nil { v.attack = PressureAttack(raw, curve: curve, at: time) }
                 if let velocity = v.attack?.update(
@@ -205,7 +266,7 @@ struct HandEngine {
             if phrase?.repeated == true {
                 hit.updateStrikes(wide: false)
                 v.sampledAt = hit.pitch
-            } else if stepped && previous != hit.pitch {
+            } else if (stepped || crossedRow) && previous != hit.pitch {
                 let wide = abs(hit.pitch - v.sampledAt) >= 6
                 hit.updateStrikes(wide: wide)
                 if wide || map.mode == .snap { v.sampledAt = hit.pitch }
@@ -220,6 +281,18 @@ struct HandEngine {
             voices[f.id] = v
             events.append(BeatEvent(beat: 0, kind: .move, hit: hit))
         }
+        // Resolve only once the pitch guide has placed every finger. Input
+        // ordering and the contact's vibrato can't flip a chord inversion.
+        if let owner, var voice = voices[owner], voice.hit.neural?.click != nil,
+            let index = events.lastIndex(where: { $0.hit.id == voice.hit.id })
+        {
+            let others = Set(voices.compactMap { $0.key == owner ? nil : Int($0.value.hit.pitch.rounded()) })
+            voice.hit.neural?.click?.harmony = DepthHarmony.voice(
+                melody: Int(voice.hit.pitch.rounded()), map: map, chord: chord, neighbors: others,
+                from: previousHarmony)
+            voices[owner] = voice
+            events[index].hit = voice.hit
+        }
         return events
     }
 
@@ -228,7 +301,9 @@ struct HandEngine {
         let notes = voices.values.map { BeatEvent(beat: 0, kind: .off, hit: $0.hit) }
         voices.removeAll()
         model = GestureModel()
+        clock = MotionClock()
         owner = nil
+        chord.removeAll()
         anchors.removeAll()
         restingLoad.removeAll()
         previousStage = 0
@@ -244,6 +319,13 @@ final class HandPipeline: @unchecked Sendable {
     struct Change {
         var time: Double
         var events: [BeatEvent]
+        var meter: FlowMeter? = nil
+        // The physical fingertips drive haptics even when only the arp's
+        // individual attacks reach the output, MPE and recorder.
+        var contactsOnly = false
+        var isArp = false
+        var arpStep: Int? = nil
+        var arpScore = [Double]()
     }
     private let q = DispatchQueue(label: "music.instrupad.gesture", qos: .userInteractive)
     private let output: Output
@@ -252,6 +334,17 @@ final class HandPipeline: @unchecked Sendable {
     private var last = [PadFinger]()
     private var lastInput = 0.0, processed = 0.0
     private var clock: DispatchSourceTimer?
+    private var duet = FlowEngine()
+    private var duetClock: DispatchSourceTimer?
+    private var duetDeadline = 0.0
+    private var arp = Arpeggiator()
+    private var arpClock: DispatchSourceTimer?
+    private var arpDeadline = 0.0
+    private var keys: [Hit] = []
+    private var transport: FlowTransport {
+        get { engine.transport }
+        set { engine.transport = newValue }
+    }
     private var costs = [Double]()
     private var index = 0
     // Called and installed only on main.
@@ -259,7 +352,11 @@ final class HandPipeline: @unchecked Sendable {
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
     init(_ output: Output) { self.output = output }
-    deinit { clock?.cancel() }
+    deinit {
+        clock?.cancel()
+        duetClock?.cancel()
+        arpClock?.cancel()
+    }
 
     var p95: Double? {
         let values = q.sync { costs }.sorted()
@@ -281,24 +378,42 @@ final class HandPipeline: @unchecked Sendable {
         q.sync {
             let old = engine.config
             if stop {
-                publish(engine.reset(), at: now)
+                keys.removeAll()
+                stopDuet()
+                stopArp()
+                publish(engine.reset(), at: now, contactsOnly: arp.settings.capturesPad)
                 last.removeAll()
                 cancelClock()
             } else {
-                if old.pedal && !config.pedal { publish(engine.lift(), at: now) }
-                if old.layers != config.layers { publish(engine.remix(config), at: now) }
+                if old.pedal && !config.pedal {
+                    publish(engine.lift(), at: now, contactsOnly: arp.settings.capturesPad)
+                }
+                if old.layers != config.layers {
+                    publish(engine.remix(config), at: now, contactsOnly: arp.settings.capturesPad)
+                }
             }
             if let seed { engine.serial = seed }
             engine.config = config
+            if !stop && old.layers != config.layers && arp.settings.enabled { refreshArp(at: now) }
+            if old.map != config.map && duet.settings.enabled {
+                refreshDuet(duet.settings)
+            }
             if !last.isEmpty
-                && (old.pitchHeld != config.pitchHeld || old.free != config.free || old.settings != config.settings
+                && (old.pitchHeld != config.pitchHeld || old.splitOctaves != config.splitOctaves
+                    || old.free != config.free || old.settings != config.settings
                     || old.map != config.map || old.pressureCurve != config.pressureCurve
                     || old.palette != config.palette || old.blend != config.blend)
             {
                 settle()
+                startClock()
             }
         }
         drain()
+    }
+
+    private var motionBeat: FlowMeter? {
+        guard engine.config.settings.lfoSource == .sync, duet.running, transport.anchor == nil else { return nil }
+        return duet.meter(at: processed)
     }
 
     private func process(_ frame: [PadFinger], start: Double) {
@@ -306,7 +421,12 @@ final class HandPipeline: @unchecked Sendable {
         last = frame
         let stamp = frame.first?.timestamp ?? 0
         processed = max(processed, stamp > 0 ? stamp : lastInput)
-        publish(engine.frame(frame, at: processed), at: start)
+        let events = engine.frame(frame, at: processed, duet: motionBeat)
+        publish(events, at: start, contactsOnly: arp.settings.capturesPad)
+        if arp.settings.capturesPad { refreshArp(at: start) }
+        if duet.settings.enabled {
+            listen(at: start, repeating: events.contains(where: \.repeatAttack))
+        }
         if frame.isEmpty {
             cancelClock()
             return
@@ -319,11 +439,17 @@ final class HandPipeline: @unchecked Sendable {
             costs[index] = elapsed
             index = (index + 1) % 256
         }
+        startClock()
+    }
+
+    private func startClock() {
         if clock == nil {
             let timer = DispatchSource.makeTimerSource(queue: q)
             timer.setEventHandler { [weak self] in
                 guard let self, !self.last.isEmpty else { return }
-                if self.now - self.lastInput > 3.2 {
+                let s = self.engine.config.settings
+                let persistent = s.enabled && s.depth > 0 && s.lfoAmount > 0 && s.lfoSource != .hand
+                if !persistent && self.now - self.lastInput > 3.2 {
                     self.cancelClock()
                 } else if self.now - self.processed >= 0.015 {
                     self.settle()
@@ -348,14 +474,169 @@ final class HandPipeline: @unchecked Sendable {
             resting[i].velocityY = 0
         }
         processed = max(processed, now)
-        publish(engine.frame(resting, at: processed), at: processed)
+        publish(engine.frame(resting, at: processed, duet: motionBeat), at: processed,
+                contactsOnly: arp.settings.capturesPad)
+        if arp.settings.capturesPad { refreshArp(at: now) }
+        if duet.settings.enabled { listen(at: now) }
     }
 
-    private func publish(_ events: [BeatEvent], at time: Double) {
-        guard !events.isEmpty || engine.config.pedal else { return }
-        for e in events { perform(e, on: output.synth.ptr) }
+    // Stop/tempo notifications can originate inside the main thread's
+    // recording callback. Publish to a later drain, never re-enter it.
+    func transportChanged(_ snapshot: FlowTransport, setTempo: Bool = false) {
+        q.async {
+            self.transport = snapshot
+            if self.arp.settings.enabled { self.refreshArp(at: self.now) }
+            if self.duet.settings.enabled { self.refreshDuet(self.duet.settings, setTempo: setTempo) }
+        }
+    }
+
+    func setDuet(_ settings: FlowSettings, keys: [Hit], map: Keymap, transport: FlowTransport) {
+        q.sync {
+            self.keys = keys
+            _ = engine.setKeys(keys)
+            self.transport = transport
+            refreshDuet(settings, map: map)
+        }
+        drain()
+    }
+
+    func keysChanged(_ keys: [Hit]) {
+        let stamp = now
+        q.sync {
+            self.keys = keys
+            if arp.settings.enabled { refreshArp(at: stamp) }
+            if engine.setKeys(keys) && !last.isEmpty {
+                settle()
+            } else if duet.settings.enabled { listen(at: stamp) }
+        }
+        drain()
+    }
+
+    func setArp(_ settings: ArpSettings, keys: [Hit], transport: FlowTransport) {
+        q.sync {
+            let stamp = now
+            self.transport = transport
+            self.keys = keys
+            let wasPad = arp.settings.capturesPad
+            if !wasPad && settings.capturesPad {
+                publish(engine.lift() + engine.active.values.map { BeatEvent(beat: 0, kind: .off, hit: $0) }, at: stamp)
+            }
+            refreshArp(at: stamp, settings: settings)
+            if wasPad && !settings.capturesPad {
+                publish(engine.active.values.map { BeatEvent(beat: 0, kind: .on, hit: $0) }, at: stamp)
+            }
+        }
+        drain()
+    }
+
+    private func refreshArp(at stamp: Double, settings: ArpSettings? = nil) {
+        let mode = settings ?? arp.settings
+        let input = mode.capturesPad ? keys + Array(engine.active.values) : keys
+        let events = arp.update(mode, transport: transport, sources: input, layers: engine.config.layers,
+                                at: stamp, serial: &engine.serial)
+        publish(events, at: stamp, isArp: true)
+        scheduleArp()
+    }
+
+    private func stopArp() {
+        guard arp.running || arpClock != nil else { return }
+        let events = arp.stop()
+        publish(events, at: now, isArp: true)
+        scheduleArp()
+    }
+
+    /// A single deadline between attacks, gate releases or pitch glides.
+    /// Never poll from a view or rely on UI frame rate to carry a rhythm.
+    private func scheduleArp() {
+        guard let deadline = arp.deadline else {
+            arpClock?.cancel()
+            arpClock = nil
+            arpDeadline = 0
+            return
+        }
+        guard deadline != arpDeadline else { return }
+        arpDeadline = deadline
+        if arpClock == nil {
+            let timer = DispatchSource.makeTimerSource(flags: .strict, queue: q)
+            timer.setEventHandler { [weak self] in
+                guard let self, self.arp.running else { return }
+                self.arpDeadline = 0
+                let stamp = self.now
+                let events = self.arp.advance(at: stamp, serial: &self.engine.serial)
+                self.publish(events, at: stamp, isArp: true)
+                self.scheduleArp()
+            }
+            arpClock = timer
+            timer.resume()
+        }
+        arpClock?.schedule(deadline: .now() + max(0, deadline - now), leeway: .microseconds(200))
+    }
+
+    func cancelDuet() {
+        q.sync { stopDuet() }
+        drain()
+    }
+
+    private func refreshDuet(_ settings: FlowSettings, map: Keymap? = nil, setTempo: Bool = false) {
+        let stamp = now
+        let events = duet.configure(settings, map: map ?? engine.config.map, transport: transport, at: stamp, setTempo: setTempo)
+        publish(events, at: stamp, meter: duet.meter(at: stamp))
+        if settings.enabled { listen(at: stamp) }
+        else { scheduleDuet() }
+    }
+
+    private func stopDuet() {
+        guard duet.settings.enabled || duetClock != nil else { return }
+        let stamp = now
+        let events = duet.stop()
+        publish(events, at: stamp, meter: duet.meter(at: stamp))
+        scheduleDuet()
+    }
+
+    private func listen(at stamp: Double, repeating: Bool = false) {
+        let events = duet.listen(Array(engine.active.values) + keys, at: stamp, repeatAttack: repeating)
+        publish(events, at: stamp, meter: duet.meter(at: stamp))
+        scheduleDuet()
+    }
+
+    // Independent of the 17 ms gesture settling timer, which sleeps as
+    // soon as the finger lifts. Only the next musical deadline is armed.
+    private func scheduleDuet() {
+        let stamp = now
+        guard let delay = duet.delay(at: stamp) else {
+            duetClock?.cancel()
+            duetClock = nil
+            duetDeadline = 0
+            return
+        }
+        if duetDeadline > 0 && (duetDeadline <= stamp || abs(stamp + delay - duetDeadline) < 0.0005) { return }
+        duetDeadline = stamp + delay
+        if duetClock == nil {
+            let timer = DispatchSource.makeTimerSource(flags: .strict, queue: q)
+            timer.setEventHandler { [weak self] in
+                guard let self, self.duet.running else { return }
+                self.duetDeadline = 0
+                let stamp = self.now
+                let events = self.duet.advance(at: stamp, serial: &self.engine.serial)
+                self.publish(events, at: stamp, meter: self.duet.meter(at: stamp))
+                self.scheduleDuet()
+            }
+            duetClock = timer
+            timer.resume()
+        }
+        duetClock?.schedule(deadline: .now() + delay, leeway: .microseconds(250))
+    }
+
+    private func publish(_ events: [BeatEvent], at time: Double, meter: FlowMeter? = nil,
+                         contactsOnly: Bool = false, isArp: Bool = false) {
+        // A release between gates has no note off, but still clears the score.
+        let clearArp = isArp && !arp.running && arpClock != nil
+        guard !events.isEmpty || engine.config.pedal || meter != nil || clearArp else { return }
+        if !contactsOnly { for e in events { perform(e, on: output.synth.ptr) } }
         let notify = pending.isEmpty
-        pending.append(Change(time: time, events: events))
+        pending.append(Change(time: time, events: events, meter: meter, contactsOnly: contactsOnly,
+                              isArp: isArp, arpStep: isArp ? arp.playhead : nil,
+                              arpScore: isArp ? arp.score : []))
         if notify { DispatchQueue.main.async { [weak self] in self?.drain() } }
     }
 

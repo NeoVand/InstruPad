@@ -12,13 +12,11 @@ enum Bank: Equatable {
     // an instrument at its selector, pan dial, mute lamp and mixer fader.
     private var glass: (Int, Int, Int) {
         switch self {
-        case .sound: return (0x85d8ff, 0x319aef, 0x14305a)
-        case .pressure, .layer(1): return (0xffb879, 0xf77946, 0x59281d)
-        case .layer(2): return (0xd5b6ff, 0x9d7ef9, 0x3e2962)
-        case .effects, .mixer: return (0x7ef7d7, 0x19c6aa, 0x124440)
-        case .transport: return (0x99ccff, 0x478adc, 0x203858)
-        case .layer(0): return (0x6aeaff, 0x0bc5ec, 0x0c395a)
-        default: return (0x6ff6ee, 0x15bec9, 0x063749)
+        case .sound, .layer(1): return (0xffb57a, 0xf48955, 0x59281d)
+        case .layer(2): return (0xb9a7ff, 0x9681f6, 0x3e2962)
+        case .pressure, .effects, .mixer, .transport, .layer(0):
+            return (0x68e7d5, 0x20bda8, 0x124440)
+        default: return (0x68e7d5, 0x15bcb9, 0x063749)
         }
     }
     var light: Color { Color(hex: glass.0) }
@@ -166,16 +164,9 @@ private struct GestureLight {
         }
     }
     private(set) var points = [Point]()
-    struct Reading: Equatable {
-        let input, level, aftertouch: Double
-        init?(_ hit: Hit) {
-            guard let touch = hit.touch else { return nil }
-            input = touch.input
-            level = touch.level
-            aftertouch = Double(hit.neural?.aftertouch ?? 0)
-        }
-    }
-    private(set) var contacts = [Reading]()
+    // Calibration displays raw contact loads. Vibrato stabilization and the
+    // aftertouch envelope affect the voice and meters independently.
+    private(set) var contacts = [Double]()
     private(set) var motion = MotionDisplay()
     private(set) var expression = ExpressionDisplay()
     @ObservationIgnored private var expressionFilter = ExpressionDisplayFilter()
@@ -226,18 +217,20 @@ private struct GestureLight {
         var touch = GestureLight(previousTone: toneID, previousWave: waveID)
         currentIDs.removeAll(keepingCapacity: true)
         pending.removeAll(keepingCapacity: true)
+        // The unlabelled expression rail also shows off-keyboard voices.
+        let map = s.keymap
         for hit in s.hits.values {
-            pending.append(Point(hit))
+            pending.append(Point(hit.projected(on: map) ?? hit))
             currentIDs.insert(hit.id)
             touch.add(hit)
         }
         for hit in s.loop.sounding.values {
-            pending.append(Point(hit))
+            pending.append(Point(hit.projected(on: map) ?? hit))
             currentIDs.insert(hit.id)
             touch.add(hit)
         }
         if pending != points { swap(&points, &pending) }
-        let touches = s.hits.values.compactMap(Reading.init)
+        let touches = s.hits.values.compactMap { $0.touch?.input }
         if contacts != touches { contacts = touches }
         toneID = touch.toneID
         waveID = touch.waveID

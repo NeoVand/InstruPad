@@ -17,7 +17,9 @@ final class ClickFeedback {
     private var location = CGPoint.zero
 
     func consume(_ changes: [HandPipeline.Change], active: [Int: Hit]) {
-        for change in changes {
+        // A clocked note can carry the last finger's click colour. Only
+        // the actual pressure transition gets a haptic ripple.
+        for change in changes where !change.isArp {
             for event in change.events {
                 let hit = event.hit
                 let next = event.kind == .off ? 0 : hit.neural?.click?.stage ?? 0

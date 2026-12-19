@@ -113,6 +113,7 @@ private struct Alternation {
 struct ArticulationTracker {
     private var x, y, force: Alternation
     private var oscillator: MotionLFO
+    var measuredHz: Double? { oscillator.measuredHz }
     private var channel = 0
     private var floor: Double
     private var stored = 0.0, effort = 0.0, stroke = 0.0

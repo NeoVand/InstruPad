@@ -24,6 +24,17 @@ struct Hit: Codable {
     var input: Routing? = nil
     var phrase: Phrasing? = nil
     var blend: LayerBlend? = nil
+    var flowPart: FlowPart? = nil
+    var chordLevel: Double? = nil
+    // Before separate returns, the Duet knob was printed into the layer.
+    // A missing value on legacy Duet hits assumes the old factory setting.
+    var flowMix: Double? = nil
+    // Presentation metadata only. The recording already contains the full
+    // pitch, including its register. nil means an unsplit performance.
+    var upperRow: Bool? = nil
+    // A played step may be several octaves above its source finger.
+    // Project that step onto the correct scale lane in a recorded take.
+    var arpeggiated: Bool? = nil
 
     // Preserve the scale degree for articulation and loop revoicing. Apply
     // the performer's signed deviation only when sounding the note.
@@ -52,17 +63,35 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         return
     }
     let gains = hit.layerGains
+    var color = hit.neural?.color
+    if color?.bowPitch ?? 0 > 0 {
+        // Each slot carries the same two musicians. Share their level across
+        // the audible parts so stacking patches doesn't triple the section.
+        let weight = Float(1 / max(1, gains.sum()))
+        color?.bodyLayer *= weight
+        color?.airLayer *= weight
+    }
     for (i, layer) in hit.layers.prefix(3).enumerated() where layer.enabled && (index == nil || i == index) {
         let id = Int32(hit.id * 4 + i)
         let midi = Float(hit.soundingPitch + Double(12 * layer.octave))
         let attack = event.kind == .move && (hit.strikes ?? 0) & (1 << i) != 0
-        if let touch = hit.touch, let neural = hit.neural, event.kind != .off {
+        if (event.kind == .on || attack), let design = layer.design {
+            let part = hit.flowPart != nil ? RSDuet : (hit.playbackInput == .chords ? RSChord : RSLead)
+            // Start with the actual recipe, even when the audio thread
+            // drains the queue in the middle of a multi-note strike.
+            rsSynthOn(
+                synth, id, Int32(layer.patch), midi, Float(hit.velocity), Float(hit.pressure),
+                Float(hit.slide), Float(gains[i]), Float(layer.pan), Float(hit.touch?.level ?? -1),
+                design.shape, part, color != nil, color ?? RSColor(), hit.phrase?.hand ?? -1, hit.phrase?.link ?? 0)
+            continue
+        }
+        if let touch = hit.touch, let color, event.kind != .off {
             // Put motion and its spectrum on the same audio boundary. This
             // also keeps a fast pressure repeat from losing its first frame.
             rsFinger(
                 synth, id, event.kind == .on || attack, Int32(layer.patch), midi, Float(hit.velocity),
                 Float(hit.pressure), Float(hit.slide), Float(gains[i]), Float(layer.pan), Float(touch.level),
-                neural.color, hit.phrase?.hand ?? -1, hit.phrase?.link ?? 0)
+                color, hit.phrase?.hand ?? -1, hit.phrase?.link ?? 0)
             continue
         }
         switch attack ? .on : event.kind {
@@ -70,28 +99,38 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             if let touch = hit.touch {
                 rsTouchOn(
                     synth, id, Int32(layer.patch), midi, Float(hit.velocity), Float(hit.pressure),
-                    Float(hit.slide), Float(layer.gain), Float(layer.pan), Float(touch.level))
+                    Float(hit.slide), Float(gains[i]), Float(layer.pan), Float(touch.level))
             } else {
-                rsOn(
+                let part = hit.flowPart != nil ? RSDuet : (hit.playbackInput == .chords ? RSChord : RSLead)
+                rsPartOn(
                     synth, id, Int32(layer.patch), midi, Float(hit.velocity), Float(hit.pressure),
-                    Float(hit.slide), Float(layer.gain), Float(layer.pan))
+                    Float(hit.slide), Float(gains[i]), Float(layer.pan), part)
             }
         case .move:
             if let touch = hit.touch {
                 rsTouchMove(synth, id, midi, Float(hit.pressure), Float(hit.slide), Float(touch.level))
             } else {
                 rsMove(synth, id, midi, Float(hit.pressure), Float(hit.slide))
+                if hit.chordLevel != nil || hit.flowPart == .bed {
+                    rsLevel(synth, id, Float(gains[i]), Float(layer.pan))
+                }
             }
         case .off: rsOff(synth, id)
         }
-        if event.kind != .off, let neural = hit.neural { rsColor(synth, id, neural.color) }
+        if event.kind != .off, let color { rsColor(synth, id, color) }
     }
 }
 
 /// Arm on the first note. Each recorded gesture remembers its instrument stack.
 @Observable final class Looper {
     private let ptr: OpaquePointer
-    var bpm = 96 { didSet { if playing { anchor = now - current * secondsPerBeat } } }
+    var bpm = 96 {
+        didSet {
+            guard bpm != oldValue else { return }
+            if playing { anchor = now - current * secondsPerBeat }
+            onTransport(transport)
+        }
+    }
     var bars = 4
     var metronome = false
     var playing = false
@@ -133,6 +172,8 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         }
     }
     @ObservationIgnored var onSave: () -> Void = {}
+    @ObservationIgnored var onTransport: (FlowTransport) -> Void = { _ in }
+    var transport: FlowTransport { FlowTransport(bpm: bpm, anchor: playing ? anchor : nil) }
     var position: Double { playing ? current.truncatingRemainder(dividingBy: Double(beats)) : 0 }
 
     init(ptr: OpaquePointer) { self.ptr = ptr }
@@ -154,11 +195,17 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         // A finger planted before arming can start a take on its next
         // pressure attack. Capture a complete voice at that moment.
         let starts = event.repeatAttack && held[event.hit.id] == nil
-        if armed && !playing && (event.kind == .on || starts) {
+        if armed && !playing && event.hit.flowPart == nil && (event.kind == .on || starts) {
             armed = false
             recording = true
-            play()
-            if let time { anchor = time }
+            play(at: time)
+        }
+        // A voice on the downbeat may reach the recorder just before its
+        // 3 ms UI timer. Put that voice on the correct side of the wrap.
+        if playing, recording || armed, let time,
+            time >= anchor + Double((cycle + 1) * beats) * secondsPerBeat
+        {
+            tick()
         }
         guard recording else { return }
         let beat = min(
@@ -172,7 +219,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         take.append(captured)
     }
 
-    func play() {
+    func play(at time: Double? = nil) {
         guard !playing else { return }
         if armed {
             recording = true
@@ -182,8 +229,9 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         cycle = 0
         next = 0
         lastTick = -1
-        anchor = now
+        anchor = time ?? now
         playing = true
+        onTransport(transport)
         let timer = Timer(timeInterval: 0.003, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
@@ -194,7 +242,9 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         timer?.invalidate()
         timer = nil
         if recording { finish(at: position) }
+        let wasPlaying = playing
         playing = false
+        if wasPlaying { onTransport(transport) }
         armed = false
         silence()
     }
@@ -257,7 +307,15 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     private func resolve(_ entry: Entry) -> BeatEvent {
         var event = entry.event
         let source = event.hit.source ?? Keymap(scale: .major, mode: .glide)
-        event.hit.pitch = map.adapt(event.hit.pitch, from: source)
+        if event.hit.flowPart != .rhythm { event.hit.pitch = map.adapt(event.hit.pitch, from: source) }
+        if let harmony = event.hit.neural?.click?.harmony, map.scale != source.scale || map.root != source.root {
+            let adapted = DepthHarmony(
+                bow: Int(map.adapt(Double(harmony.bow), from: source).rounded()),
+                wind: Int(map.adapt(Double(harmony.wind), from: source).rounded()))
+            let melody = Int(event.hit.pitch.rounded())
+            event.hit.neural?.click?.harmony = map.scale == source.scale && (36...77).contains(adapted.bow)
+                && (58...90).contains(adapted.wind) ? adapted : DepthHarmony.voice(melody: melody, map: map)
+        }
         event.hit.phrase?.hand = Int32(entry.track + 1)
         if let previous = event.previous, !instruments[entry.track].isOriginal {
             // A playback override must affect both sides of a recorded edit.

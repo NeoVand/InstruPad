@@ -1,57 +1,21 @@
 import Resonator
 import SwiftUI
 
-/// Each group of three folds follows one harmonic of the loudest gesture.
-/// The moving highlight uses the two signed outputs of the hand oscillator,
-/// including the release tail. No additional clock runs in this view.
+/// Each sector follows one harmonic of the loudest touch. The highlight
+/// follows both signed outputs of the hand oscillator, including its tail.
 private struct Rosette: View {
     let s: Studio
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private struct Fold {
-        let base, middle, shoulder, tip: CGPoint
-        let tint: Color
-        let light: Double
-
-        var edge: Path {
-            var path = Path()
-            path.move(to: base)
-            path.addCurve(to: tip, control1: middle, control2: shoulder)
-            return path
-        }
-
-        // Halfway along the cubic edge, for shading across adjacent folds.
-        var midpoint: CGPoint {
-            CGPoint(
-                x: (base.x + 3 * middle.x + 3 * shoulder.x + tip.x) / 8,
-                y: (base.y + 3 * middle.y + 3 * shoulder.y + tip.y) / 8)
-        }
-
-        func paint(_ ctx: inout GraphicsContext, toward next: Fold) {
-            let crown = CGPoint(x: (tip.x + next.tip.x) * 0.54, y: (tip.y + next.tip.y) * 0.54)
-            var face = edge
-            face.addQuadCurve(to: next.tip, control: crown)
-            face.addCurve(to: next.base, control1: next.shoulder, control2: next.middle)
-            face.closeSubpath()
-            let enamel = Gradient(colors: [
-                Color(hex: 0x091017), tint.opacity(0.14 * light), tint.opacity(0.91 * light),
-                tint.opacity(0.16 * light), tint.opacity(0.5 * light),
-            ])
-            ctx.fill(face, with: .linearGradient(enamel, startPoint: base, endPoint: tip))
-            let shadow = Gradient(colors: [tint.opacity(0.24 * light), .clear, .black.opacity(0.58)])
-            ctx.fill(face, with: .linearGradient(shadow, startPoint: midpoint, endPoint: next.midpoint))
-            var cap = Path()
-            cap.move(to: tip)
-            cap.addQuadCurve(to: next.tip, control: crown)
-            ctx.stroke(cap, with: .color(tint.opacity(0.5 * light)), lineWidth: 0.85)
-        }
-
-        func highlight(_ ctx: inout GraphicsContext) {
-            let reflection = Gradient(colors: [
-                .white.opacity(0.15), tint.opacity(0.84), .white.opacity(0.9), tint.opacity(0.48),
-            ])
-            ctx.opacity = light
-            ctx.stroke(edge, with: .linearGradient(reflection, startPoint: base, endPoint: tip), lineWidth: 0.86)
+    // Build the static phase offsets once. Per frame only the eight live
+    // harmonics and the LFO highlight displace the ribbon.
+    private static let samples = 144
+    private static let filaments: [[Double]] = (0...36).map { i in
+        let f = Double(i) / 18 - 1
+        return (0..<samples).map { j in
+            let a = 2 * .pi * Double(j) / Double(samples)
+            let fold = 0.126 * sin(6 * a + 2.42 * f) + 0.084 * cos(3 * a - 2.5 * f)
+            return fold + 0.135 * f + 0.045 * sin(9 * a + 1.36 * f)
         }
     }
 
@@ -60,145 +24,193 @@ private struct Rosette: View {
         let x = reduceMotion ? 0 : display.light.x
         let y = reduceMotion ? 0 : display.light.y
         let depth = hypot(x, y)
-        let base = Path(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2))
-        let haze = Gradient(colors: [Color.ink, Color(hex: 0x0a1924), Color(hex: 0x162d42), .clear])
-        ctx.fill(base, with: .radialGradient(haze, center: .zero, startRadius: 0, endRadius: r))
-        func at(_ radius: Double, _ angle: Double) -> CGPoint {
-            CGPoint(x: r * radius * sin(angle), y: -r * radius * cos(angle))
+        let disk = Path(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2))
+        let haze = Gradient(colors: [.clear, Color.skyBlue.opacity(0.08), .clear])
+        ctx.fill(disk, with: .radialGradient(haze, center: .zero, startRadius: 0.24 * r, endRadius: r))
+
+        // Sample the same eight harmonics for all the strands, then sweep
+        // the phase across them. No separate animation clock or phase jumps.
+        let samples = Self.samples
+        let contour = (0..<samples).map { index -> SIMD3<Double> in
+            let t = Double(index) * 8 / Double(samples)
+            let a = Int(t)
+            let b = (a + 1) % 8
+            let f = (1 - cos(.pi * (t - Double(a)))) / 2
+            let energy = display.radii[a] + (display.radii[b] - display.radii[a]) * f
+            let angle = t * .pi / 4
+            let u = sin(angle), v = -cos(angle)
+            let shape = reduceMotion ? 0 : (energy - MotionDisplay.restingRadius) * 0.113
+            let wave = (u * x + v * y) * 0.052
+            return SIMD3(u, v, 0.645 + shape + wave)
         }
-        let folds: [Fold] = (0..<24).map { i in
-            let f = Double(i % 3) / 3
-            let a = display.radii[i / 3]
-            let b = display.radii[(i / 3 + 1) % 8]
-            let harmonic = reduceMotion ? MotionDisplay.restingRadius : a + (b - a) * f
-            let angle = Double(i) * .pi / 12
-            let focus = max(0, x * sin(angle + 0.8) - y * cos(angle + 0.8))
-            let sun = 0.45 + 0.55 * sin(angle + 2.22)
-            let warm = pow(max(0, -sin(angle + 1.12)), 1.8)
-            let violet = 0.42 * max(0, sin(3 * angle + 0.55))
-            let tint = Color(
-                red: min(1, 0.24 + 0.84 * warm + violet), green: 0.74 + 0.17 * sun, blue: 1 - 0.48 * warm)
-            let highlight = pow(0.5 + 0.5 * cos(3 * angle + 0.65), 2)
-            // Harmonic strength opens the folds. Fast phase movement only
-            // changes the reflected light, never the angle of the blades.
-            let reach = 0.76 + 0.145 * harmonic + 0.031 * sin(3 * angle + 0.4)
-            return Fold(
-                base: at(0.337, angle), middle: at(0.43, angle + 0.56),
-                shoulder: at(reach * 1.07, angle + 0.89), tip: at(reach, angle + 0.49),
-                tint: tint, light: min(1, 0.34 + 0.6 * highlight + 0.29 * focus))
-        }
-        for i in folds.indices {
-            folds[i].paint(&ctx, toward: folds[(i + 1) % folds.count])
-        }
+        let colors = Gradient(colors: [.moss, .moss, .skyBlue, .iris, .apricot])
+        let silk = GraphicsContext.Shading.linearGradient(
+            colors, startPoint: CGPoint(x: -r * 0.8, y: -r * 0.18), endPoint: CGPoint(x: r * 0.75, y: r * 0.24))
         ctx.blendMode = .plusLighter
-        for fold in folds { fold.highlight(&ctx) }
+        var thread = [CGPoint](repeating: .zero, count: samples)
+        for (i, offsets) in Self.filaments.enumerated() {
+            for j in contour.indices {
+                let point = contour[j]
+                let radius = r * max(0.30, point.z + offsets[j])
+                thread[j] = CGPoint(x: radius * point.x, y: radius * point.y)
+            }
+            var path = Path()
+            path.addLines(thread)
+            path.closeSubpath()
+            ctx.opacity = (i == 0 || i == Self.filaments.count - 1 ? 0.58 : 0.25) + 0.045 * depth
+            ctx.stroke(path, with: silk, lineWidth: 0.69)
+        }
         if depth > 0.001 {
             ctx.opacity = min(1, depth)
-            let center = CGPoint(x: 0.61 * r * x / depth, y: 0.61 * r * y / depth)
-            let glint = Gradient(colors: [.white.opacity(0.21), Color.moss.opacity(0.075), .clear])
-            ctx.fill(base, with: .radialGradient(glint, center: center, startRadius: 0, endRadius: 0.65 * r))
+            let spot = CGPoint(x: 0.66 * r * x / depth, y: 0.66 * r * y / depth)
+            let glint = Gradient(colors: [.white.opacity(0.35), Color.moss.opacity(0.12), .clear])
+            ctx.fill(disk, with: .radialGradient(glint, center: spot, startRadius: 0, endRadius: 0.45 * r))
         }
     }
 
     var body: some View {
         let display = s.lights.motion
-        let amount = reduceMotion ? 1.0 : display.reading
-        let rate = display.hz > 0 ? String(format: "%.1f", display.hz) : "–"
+        let source = s.neural.lfoSource
+        let idleRate = source == .hold ? s.heldMotionHz : source == .sync
+            ? Double(s.performanceTempo) / 60 * s.neural.lfoRate.factor : nil
+        let hz = display.hz > 0 ? display.hz : (idleRate ?? 0)
+        let amount = reduceMotion || idleRate != nil ? 1.0 : display.reading
+        let rate = hz > 0 ? String(format: "%.1f", hz) : "–"
         ZStack {
             Canvas { ctx, size in
                 draw(&ctx, radius: size.width * 0.5, display: display)
             }
             Text(rate).font(.system(size: 16, weight: .medium)).monospacedDigit()
                 .foregroundStyle(.white).offset(y: -5).opacity(amount)
-            Text("Hz").font(.system(size: 14, weight: .medium))
-                .foregroundStyle(Color(hex: 0xa1edff))
+            Text(hz == 0 && source == .hold ? "Rock" : "Hz").font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color.pearl)
                 .scaleEffect(1 - 0.26 * amount).offset(y: 9 * amount)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Motion LFO rate")
-        .accessibilityValue(display.hz > 0 ? "\(rate) Hz" : "Idle")
-        .help("Rock a finger to set the LFO speed. Folds follow harmonics and the light follows oscillator phase.")
+        .accessibilityValue(hz > 0 ? "\(rate) Hz" : "Idle")
+        .help(source.hint + " Folds follow harmonics and the light follows oscillator phase.")
     }
 }
 
-/// These switches leave the knob free to adjust the setting while bypassed.
-struct EffectSwitch: ViewModifier {
+/// The pressure controls, delay picker and bypass buttons share a column
+/// so switching profiles or showing a longer repeat name never shifts them.
+enum BankControl {
+    static let width: CGFloat = 100
+    static let height: CGFloat = 29
+    static let inset: CGFloat = 8
+}
+
+/// Bypassing the effect leaves its knob, including fine control, editable.
+struct EffectSwitch: View {
     let name, key: String
     @Binding var bypassed: Bool
 
-    func body(content: Content) -> some View {
-        content.opacity(bypassed ? 0.48 : 1)
-            .overlay(alignment: .topTrailing) {
-                Button {
-                    bypassed.toggle()
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "power").font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(bypassed ? Color.sunlight : Color.moss)
-                        Text(verbatim: key).font(.system(size: 16, weight: .bold))
-                            .offset(y: -3).foregroundStyle(.white)
-                    }.frame(width: 29, height: 18)
-                        .background(Color.ink.opacity(0.92), in: Capsule())
-                        .frame(width: 33, height: 24).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).offset(x: 12, y: -9)
-                .accessibilityLabel(name + " bypass").accessibilityValue(bypassed ? "On" : "Off")
-                .help((bypassed ? "Restore " : "Bypass ") + name + "    " + key)
+    var body: some View {
+        Button {
+            bypassed.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "power").font(.system(size: 14, weight: .medium))
+                    .frame(width: 16).foregroundStyle(bypassed ? Color.muted : Color.moss)
+                Text(name).font(.system(size: 13, weight: .medium)).foregroundStyle(Color.muted)
+                    .lineLimit(1).minimumScaleFactor(0.92).frame(maxWidth: .infinity, alignment: .leading)
+                KeyMark(key, size: 11)
             }
+            .padding(.trailing, BankControl.inset)
+            .frame(width: BankControl.width, height: BankControl.height).contentShape(Rectangle())
+        }
+        .accessibilityLabel(name + " bypass").accessibilityValue(bypassed ? "On" : "Off")
+        .help((bypassed ? "Restore " : "Bypass ") + name + "    " + key)
     }
 }
 
 struct MotionPanel: View {
     @Bindable var s: Studio
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Etch("Motion LFO", 13, 2.5)
-                KeyMark("E")
-            }.accessibilityElement(children: .ignore).accessibilityLabel("Motion LFO, E cycles the destination")
+                HStack(spacing: 6) {
+                    SectionTitle(.motion)
+                    KeyMark("E")
+                }.accessibilityElement(children: .ignore).accessibilityLabel("Motion LFO, E cycles the destination")
+                Spacer()
+                EffectSwitch(name: "Tremolo", key: ",", bypassed: $s.neural.tremoloBypassed)
+            }.frame(height: BankControl.height)
             Spacer(minLength: 4)
-            HStack(spacing: 12) {
+            HStack(spacing: 3) {
                 VStack(alignment: .leading, spacing: 5) {
                     ForEach(MotionRoute.allCases, id: \.self) { route in
+                        let chosen = s.neural.lfoRoute == route
                         Button {
                             s.neural.lfoRoute = route
                         } label: {
-                            HStack(spacing: 9) {
-                                SignalLamp(on: s.neural.lfoRoute == route).frame(width: 10, height: 10)
-                                Text(route.rawValue)
-                            }.frame(height: 23).contentShape(Rectangle())
-                        }.help("LFO destination    E")
+                            HStack(spacing: 8) {
+                                if chosen {
+                                    SignalLamp(on: true).frame(width: 10, height: 10)
+                                } else {
+                                    Circle().strokeBorder(Color.muted.opacity(0.68), lineWidth: 1)
+                                        .frame(width: 7, height: 7).frame(width: 10)
+                                }
+                                Text(route.rawValue).font(.system(size: 14, weight: .medium))
+                            }
+                            .foregroundStyle(chosen ? Color.moss : Color.muted)
+                            .frame(width: 71, height: 26, alignment: .leading).contentShape(Rectangle())
+                        }.help("LFO destination    E").accessibilityAddTraits(chosen ? .isSelected : [])
                     }
-                }.frame(width: 69)
+                }
                 Spacer(minLength: 0)
-                Rosette(s: s).frame(width: 136, height: 136)
+                Rosette(s: s).frame(width: 138, height: 138)
                 Spacer(minLength: 0)
                 VStack(spacing: 6) {
-                    Etch("Rate", 10, 1)
+                    Etch("Rate", 11, 1).foregroundStyle(Color.muted)
                     ForEach(MotionRate.allCases, id: \.self) { rate in
+                        let chosen = rate == s.neural.lfoRate
                         Button {
                             s.neural.lfoRate = rate
                         } label: {
-                            Text(rate.rawValue).font(.system(size: 13, weight: .semibold)).frame(
-                                width: 49, height: 25)
-                        }.buttonStyle(HardwareKey(lit: rate == s.neural.lfoRate))
+                            Text(rate.rawValue).font(.system(size: 14, weight: .medium))
+                                .frame(width: 54, height: 26)
+                        }.buttonStyle(HardwareKey(lit: chosen, subtle: true))
+                            .accessibilityAddTraits(chosen ? .isSelected : [])
                             .help("Multiply the speed of your hand rhythm")
                     }
-                }.frame(width: 69)
+                }.frame(width: 71)
             }
-            Spacer(minLength: 5)
-            HStack(spacing: 0) {
-                MetalKnob("Depth", $s.neural.lfoAmount, 0.78, 57)
-                MetalKnob("Fade", $s.neural.lfoRelease.normalized(0.08, 1.5), 0.4 / 1.42, 57) {
-                    String(format: "%.2f s", 0.08 + 1.42 * $0)
+            HStack(spacing: 3) {
+                ForEach(MotionSource.allCases, id: \.self) { source in
+                    let active = source == s.neural.lfoSource
+                    Button { s.neural.lfoSource = source } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: source == .hand ? "hand.draw" : source == .hold ? "infinity" : "metronome")
+                            Text(source.rawValue)
+                        }
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(active ? Color.moss : Color.muted)
+                        .frame(maxWidth: .infinity, minHeight: 26).contentShape(Capsule())
+                    }
+                    .buttonStyle(HardwareKey(lit: active, subtle: true))
+                    .accessibilityLabel("Motion source, " + source.rawValue)
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                    .help(source.hint + "    V cycles sources outside Discover")
                 }
-                MetalKnob("Finger vib", $s.neural.vibratoCents.normalized(0, 60, step: 1), 0, 57) {
+                if !s.discovering { KeyMark("V", size: 11).padding(.leading, 4) }
+            }
+            Spacer(minLength: 9)
+            HStack(spacing: 0) {
+                MetalKnob("Depth", $s.neural.lfoAmount, 0.78, 58)
+                MetalKnob("Fade", $s.neural.lfoRelease.normalized(0.08, 1.5), 0.4 / 1.42, 58) {
+                    String(format: "%.2f s", 0.08 + 1.42 * $0)
+                }.opacity(s.neural.lfoSource == .hand ? 1 : 0.52)
+                    .help("How long Hand coasts after you stop rocking. Hold and Sync keep running.")
+                MetalKnob("Finger vib", $s.neural.vibratoCents.normalized(0, 60, step: 1), 0, 58) {
                     $0 == 0 ? "Off" : String(format: "±%.0f¢", 60 * $0)
                 }
-                MetalKnob("Tremolo", $s.neural.tremoloAmount, 0.94, 57)
-                    .modifier(EffectSwitch(name: "Tremolo", key: ",", bypassed: $s.neural.tremoloBypassed))
+                MetalKnob("Tremolo", $s.neural.tremoloAmount, 0.94, 58)
+                    .opacity(s.neural.tremoloBypassed ? 0.48 : 1)
             }
-        }.padding(.horizontal, 22).padding(.vertical, 19)
+        }
     }
 }
 
@@ -207,9 +219,9 @@ struct DynamicsPanel: View {
     @Bindable var s: Studio
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 7) {
-                Etch("Pressure", 12, 1.8)
-                Spacer(minLength: 2)
+            HStack(spacing: 0) {
+                SectionTitle(.pressure)
+                Spacer(minLength: 4)
                 #if APP_STORE
                 Text("Shared Force Touch")
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(Bank.pressure.light)
@@ -222,13 +234,14 @@ struct DynamicsPanel: View {
                     s.neural.pressureRepeats.enabled.toggle()
                 } label: {
                     HStack(spacing: 5) {
-                        Text("Repeat").font(.system(size: 13, weight: .semibold))
+                        Text("Repeat").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.muted)
                         KeyMark("Y", active: s.neural.pressureRepeats.enabled, size: 11)
-                    }.contentShape(Rectangle())
+                    }.padding(.leading, 5).frame(height: BankControl.height).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityHidden(true)
                 Selector(
                     name: "Pressure repeat response",
-                    value: s.neural.pressureRepeats.enabled ? s.neural.pressureRepeats.feel.rawValue : "Off"
+                    value: s.neural.pressureRepeats.enabled ? s.neural.pressureRepeats.feel.rawValue : "Off",
+                    glass: true, width: 80, trailing: true
                 ) {
                     ChoiceRow("Off", "Keep one attack as pressure changes.", selected: !s.neural.pressureRepeats.enabled) {
                         s.neural.pressureRepeats.enabled = false
@@ -239,27 +252,28 @@ struct DynamicsPanel: View {
                             s.neural.pressureRepeats = PressureRepeats(enabled: true, feel: feel)
                         }
                     }
-                }.frame(width: 86, alignment: .leading)
+                }
                 #endif
-            }.frame(height: 26)
+            }.frame(height: BankControl.height)
             Spacer(minLength: 5)
             HStack(spacing: 16) {
                 Button {
                     s.togglePressure()
                 } label: {
-                    ZStack {
-                        PressureTrace(curve: s.pressureCurve)
-                        PressurePoints(lights: s.lights)
-                    }.padding(.vertical, 10).padding(.horizontal, 4).frame(height: 68)
+                    PressureTrace(plot: PressurePlot(curve: s.pressureCurve), lights: s.lights)
+                        .padding(.vertical, 10).padding(.horizontal, 5).frame(height: 82)
                         .brightness(highlightTrace ? 0.12 : 0)
                         .contentShape(Rectangle())
                 }.onHover { highlightTrace = $0 }
                     .accessibilityLabel("Pressure curve")
                     .help("Expand the pressure curve and calibrate   C")
-                VStack(spacing: 9) {
-                    Selector(name: "Pressure response", value: s.pressureCurve.name) {
+                VStack(alignment: .trailing, spacing: 9) {
+                    Selector(
+                        name: "Pressure response", value: s.pressureCurve.name, glass: true,
+                        width: BankControl.width, trailing: true
+                    ) {
                         ForEach(PressureCurve.presets, id: \.0) { name, preset in
-                            ChoiceRow(name, selected: s.pressureCurve == preset, symbol: "chart.line.uptrend.xyaxis")
+                            ChoiceRow(name, selected: s.pressureCurve == preset, curve: preset)
                             {
                                 s.pressureCurve = preset
                                 s.calibrationHint = nil
@@ -269,19 +283,22 @@ struct DynamicsPanel: View {
                     Button {
                         s.togglePressure()
                     } label: {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 5) {
                             Text(s.showingPressure ? "Done" : "Calibrate")
                             KeyMark("C", size: 11)
-                        }.font(.system(size: 12, weight: .semibold)).frame(width: 98, height: 26)
+                        }
+                        .font(.system(size: 13, weight: .medium))
+                        .padding(.trailing, BankControl.inset)
+                        .frame(width: BankControl.width, height: BankControl.height, alignment: .trailing)
                     }.buttonStyle(HardwareKey(lit: s.showingPressure))
                 }
-            }.padding(.horizontal, 15)
+            }
             Spacer(minLength: 6)
             HStack(spacing: 0) {
                 MetalKnob(
                     "Light", Binding(get: { s.pressureCurve.softPoint }, set: { s.pressureCurve.setLight($0) }), 0.38,
                     53)
-                MetalKnob("Sense", $s.pressureCurve.sensitivity, 0.50, 60, glass: true)
+                MetalKnob("Sense", $s.pressureCurve.sensitivity, 0.50, 53, glass: true)
                 MetalKnob(
                     "Full", Binding(get: { s.pressureCurve.fullPoint }, set: { s.pressureCurve.setFull($0) }), 0.96,
                     53)
@@ -289,17 +306,16 @@ struct DynamicsPanel: View {
                     String(format: "%.1f s", 0.4 + 2.1 * $0)
                 }
             }
-            Spacer(minLength: 4)
-            Spacer(minLength: 4)
-            HStack(spacing: 2) {
-                ClickLights(s: s).frame(width: 86)
-                MetalKnob("Body", $s.neural.bodyLevel, 0.68, 49)
-                MetalKnob("Air", $s.neural.airLevel, 0.57, 49)
-                MetalKnob("Pull", $s.neural.stretchCents.normalized(0, 300, step: 50), 2.0 / 3.0, 49) {
+            Spacer(minLength: 14)
+            HStack(spacing: 0) {
+                ClickLights(s: s).frame(width: 79, alignment: .leading)
+                MetalKnob("Body", $s.neural.bodyLevel, 0.68, 53)
+                MetalKnob("Air", $s.neural.airLevel, 0.57, 53)
+                MetalKnob("Pull", $s.neural.stretchCents.normalized(0, 300, step: 50), 2.0 / 3.0, 53) {
                     $0 == 0 ? "Off" : String(format: "±%.0f¢", $0 * 300)
                 }
-            }.help("First click adds body. Click deeper for air, then pull sideways to bend the note.")
-        }.padding(.horizontal, 20).padding(.vertical, 17)
+            }.help("First click adds cello. Click deeper for a flute harmony, then pull sideways to bend the lead.")
+        }
     }
 }
 
@@ -311,25 +327,25 @@ private struct ClickLights: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             ForEach(1...2, id: \.self) { i in
-                let tint = i == 1 ? Bank.pressure.light : Bank.layer(2).light
+                let tint = i == 1 ? Color.apricot : Color.iris
                 let name = i == 1 ? "Body" : "Air"
                 let strength = s.lights[i == 1 ? .body : .air]
                 Button {
-                    s.clicks.preview(i)
+                    s.auditionClick(i)
                 } label: {
                     HStack(spacing: 5) {
                         ripple(stage: i, tint: tint, level: strength)
-                        Text("\(i)  \(name.uppercased())").font(.system(size: 10, weight: .bold)).tracking(0.55)
-                    }.frame(width: 80, height: 23, alignment: .leading)
+                        Text("\(i)  \(name.uppercased())").font(.system(size: 11, weight: .semibold)).tracking(0.8)
+                    }.frame(width: 79, height: 23, alignment: .leading)
                         .foregroundStyle(strength > 0.52 || hovered == i ? .white : tint)
                         .shadow(color: tint.opacity(0.66 * strength), radius: 4)
                         .contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain).disabled(!s.mayAudition)
                     .onHover { hover in hovered = hover ? i : nil }
                     .help(
                         i == 1
-                            ? "Preview the amber ripple of the first click"
-                            : "Preview the violet ripple of the second click"
+                            ? "Hear a single note grow into a cello duet at the first click"
+                            : "Hear both clicks add cello, then flute, to one note"
                     )
                     .accessibilityLabel("Preview click \(i), \(name)")
             }
@@ -350,7 +366,7 @@ private struct ClickLights: View {
                         lineWidth: 1 + level * 0.55
                     )
                     .frame(width: width, height: width * 0.35)
-                    .offset(y: 4)
+                    .offset(y: 4).opacity(hovered == stage ? 0.75 : lift)
             }
             Circle().fill(
                 RadialGradient(
@@ -360,7 +376,7 @@ private struct ClickLights: View {
             .frame(width: 9, height: 9)
             .shadow(color: tint.opacity(hovered == stage ? 1 : 0.46 + 0.54 * level), radius: 3 + 3 * lift)
             .offset(y: -2 - 2 * lift)
-        }.frame(width: 26, height: 23)
+        }.frame(width: 17, height: 23)
     }
 }
 

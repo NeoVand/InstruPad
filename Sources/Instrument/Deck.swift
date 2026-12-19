@@ -7,15 +7,20 @@ struct Deck: View {
     @AppStorage("padWidthMM") private var width = 0.0
     @AppStorage("padHeightMM") private var height = 0.0
     @AppStorage("displayWidthMM") private var displayWidth = 0.0
+    @AppStorage("padCornerRadiusMM") private var corner = 0.0
     @AppStorage("padOffsetMM") private var offset = 0.0
 
     var body: some View {
         GeometryReader { g in
             let sensor = s.padGeometry.size(widthMM: width, heightMM: height, displayWidthMM: displayWidth)
             let shift = s.padGeometry.offset(pointsForMM: offset, displayWidthMM: displayWidth)
+            let radius = s.padGeometry.cornerRadius(mm: corner, displayWidthMM: displayWidth)
             let layout = PadLayout(canvas: g.size, sensor: sensor, offset: s.padCenterOffset + shift)
             ZStack(alignment: .topLeading) {
                 Chassis()
+                Ocean(studio: s, padFraction: layout.padFraction)
+                    .placed(layout.water)
+                    .allowsHitTesting(false)
                 Header(s: s, layout: layout).fittingPanel(1460, 69)
                     .frame(width: g.size.width, height: layout.header)
                 // One compositing pass for the moving lights. Each extra
@@ -23,7 +28,6 @@ struct Deck: View {
                 // Keep native menu controls and the Metal view outside it.
                 ZStack(alignment: .topLeading) {
                     HStack {
-                        if s.fullscreen { Grille() }
                         Spacer()
                         Grille()
                     }.padding(.horizontal, 20)
@@ -37,31 +41,27 @@ struct Deck: View {
                             .placed(layout.expression.union(layout.layers))
                     } else {
                         Group {
-                            if s.showingPressure {
+                            if s.showingDuet {
+                                FlowPanel(s: s).fittingPanel(660, 190).background(Spill())
+                            } else if s.showingPressure {
                                 PressurePanel(s: s).padding(.horizontal, 12).padding(.vertical, 5)
                                     .fittingPanel(740, 187).background(Spill())
                             } else {
-                                ExpressionBank(s: s).fittingPanel(640, 184)
-                                    .background(NeuralCurrent(enabled: s.neural.enabled))
+                                ExpressionBank(s: s).fittingPanel(640, 151)
                             }
                         }
                         .consoleBank(.neural)
                         .placed(layout.expression)
-                        LayerBank(s: s).fittingPanel(655, 150)
+                        LayerBank(s: s).fittingPanel(655, 122)
                             .consoleBank(.layers)
                             .placed(layout.layers)
                     }
                 }.frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
                     .drawingGroup()
-                PlaySurface(s: s)
-                    .background {
-                        RoundedRectangle(cornerRadius: layout.pad.width * 0.041, style: .continuous)
-                            .fill(.black)
-                            .shadow(color: .cyan.opacity(0.13), radius: 14, y: 5)
-                            .shadow(color: .black.opacity(0.85), radius: 11, y: -5)
-                    }
+                PlaySurface(s: s, cornerRadius: radius * layout.fit)
                     .placed(layout.pad)
                 ParameterDisplay(s: s)
+                    .padding(.horizontal, layout.readout.width * CenterRail.inset)
                     .placed(layout.readout)
                     .allowsHitTesting(false)
             }
@@ -69,6 +69,7 @@ struct Deck: View {
         .foregroundStyle(Color.pearl)
         .buttonStyle(.plain)
         .environment(feedback)
+        .environment(\.liveName, s.live.focusedName)
         .environment(s.lights)
         .font(.system(size: 13, weight: .medium, design: .rounded))
         .preferredColorScheme(.dark)
@@ -95,21 +96,41 @@ private struct Grille: View {
             Canvas { ctx, _ in
                 for i in 0..<15 {
                     for j in 0..<6 {
-                        let x = CGFloat(i) * 6 + CGFloat(j % 2) * 3 + 2
-                        let y = CGFloat(j) * 5.3 + 4
-                        let r = 2.1 - pow((x - 45) / 55, 2) - pow((y - 17) / 26, 2)
-                        let dot = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
-                        let strength = unit(1.25 * level * 8 - abs(Double(i - 7))) * min(1, 8 * level)
-                        let color: Color = i == 7 ? .white : abs(i - 7) < 5 ? .cyan : .moss
-                        ctx.fill(Path(ellipseIn: dot.offsetBy(dx: 0, dy: 1)), with: .color(.white.opacity(0.17)))
-                        ctx.fill(Path(ellipseIn: dot), with: .color(Color(hex: 0x030b10)))
-                        if strength > 0 {
-                            ctx.fill(Path(ellipseIn: dot), with: .color(color.opacity(strength)))
-                        }
+                        let center = CGPoint(x: 7 + CGFloat(i) * 5.55, y: 4 + CGFloat(j) * 5.35)
+                        let dot = CGRect(x: center.x - 1.56, y: center.y - 1.56, width: 3.12, height: 3.12)
+                        let energy = unit(1.32 * level * 8 - abs(Double(i - 7))) * min(1, 8 * level)
+                        let light: Color = (i + j).isMultiple(of: 4) ? .white : .moss
+                        ctx.fill(Path(ellipseIn: dot), with: .color(Color.muted.opacity(0.26)))
+                        if energy > 0 { ctx.fill(Path(ellipseIn: dot), with: .color(light.opacity(energy))) }
                     }
                 }
             }
         }.frame(width: 94, height: 35).accessibilityHidden(true)
+    }
+}
+
+private enum HeaderControl {
+    static let height: CGFloat = 44
+}
+
+private struct PerformStyle: ButtonStyle {
+    @State private var hover = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(Color.ink)
+            .background {
+                Capsule().fill(LinearGradient(colors: [.moss, .skyBlue], startPoint: .leading, endPoint: .trailing))
+                    .brightness(configuration.isPressed ? -0.11 : hover ? 0.08 : 0)
+                    // A bright fill looks taller than the adjacent dark selector.
+                    .padding(.vertical, 1.5)
+                    .shadow(color: Color.moss.opacity(hover ? 0.13 : 0.04), radius: 7)
+            }
+            .contentShape(Capsule())
+            .onHover { hover = $0 }
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: hover)
     }
 }
 
@@ -119,17 +140,19 @@ private struct Header: View {
     @State private var calibration = false
     @State private var timing = false
     var body: some View {
-        HStack(spacing: s.mpe ? 8 : 13) {
-            Color.clear.frame(width: 94, height: 1)
+        HStack(spacing: s.mpe ? 8 : 14) {
+            // Keep the native traffic lights clear in a window. In full
+            // screen the logo lines up with the controls directly below it.
+            if !s.fullscreen && s.window != nil { Color.clear.frame(width: 85, height: 1) }
             HStack(spacing: 10) {
                 HStack(spacing: 3.8) {
                     ForEach([11, 23, 30, 18, 10], id: \.self) { h in
                         Capsule().fill(Color.moss).frame(width: 2.2, height: CGFloat(h))
                     }
                 }.rotationEffect(.degrees(18))
-                Text("InstruPad").font(.system(size: 27, weight: .regular)).tracking(-0.95)
+                Text("InstruPad").font(.system(size: 26, weight: .semibold, design: .rounded)).tracking(-0.88)
                     .lineLimit(1).fixedSize()
-            }.shadow(color: .black, radius: 1, y: 1)
+            }
             Groove(vertical: true).frame(height: 26)
             #if !APP_STORE
             Button {
@@ -137,7 +160,8 @@ private struct Header: View {
             } label: {
                 HStack(spacing: 7) {
                     SignalLamp(on: s.capturing ? s.rawActive : s.raw).frame(width: 10, height: 10)
-                    Etch("Touch", 11, 1.2)
+                    Etch("Touch", 11.5, 1.15)
+                        .foregroundStyle((s.capturing ? s.rawActive : s.raw) ? Color.moss : .muted)
                 }.frame(height: 34).contentShape(Rectangle())
             }.help("Use enhanced trackpad input. In Perform the light shows whether raw contact data is available.")
             #endif
@@ -146,7 +170,7 @@ private struct Header: View {
             } label: {
                 HStack(spacing: 7) {
                     SignalLamp(on: s.mpe).frame(width: 10, height: 10)
-                    Etch("MPE", 12, 1.2)
+                    Etch("MPE", 11.5, 1.15).foregroundStyle(s.mpe ? Color.moss : .muted)
                 }.frame(height: 34).contentShape(Rectangle())
             }.help("Send gestures and notes to InstruPad MPE")
             if s.mpe {
@@ -165,30 +189,26 @@ private struct Header: View {
                 }.fixedSize()
             }
             Spacer(minLength: 1)
+            ArpButton(s: s)
             sound
             Button {
                 s.performMode()
             } label: {
                 HStack(spacing: 9) {
-                    #if APP_STORE
-                    Image(systemName: s.capturing ? "slider.horizontal.3" : "play.fill")
-                    #else
-                    Image(
-                        systemName: s.capturing
-                            ? (s.gestureStatus == .active ? "checkmark.shield.fill" : "exclamationmark.shield")
-                            : "play.fill")
-                    #endif
-                    Etch(s.capturing ? "Controls" : "Perform", 13, 1)
-                    KeyMark("↩", size: 13)
-                }.frame(width: 148, height: 43)
-            }.buttonStyle(HardwareKey(lit: true)).help("Switch between trackpad performance and controls    ↩")
+                    Image(systemName: s.capturing ? "switch.2" : "play.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                    Etch(s.capturing ? "Controls" : "Perform", 12.5, 1.05)
+                    Image(systemName: "return").font(.system(size: 12, weight: .semibold)).accessibilityHidden(true)
+                }.frame(width: 146, height: HeaderControl.height)
+            }.buttonStyle(PerformStyle())
+                .accessibilityLabel(s.capturing ? "Controls" : "Perform").help("Switch between trackpad performance and controls    ↩")
             Spacer(minLength: 1)
             Button {
                 timing.toggle()
             } label: {
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                     HStack(spacing: 6) {
-                        Image(systemName: "timer")
+                        Image(systemName: "timer").font(.system(size: 14, weight: .medium))
                         Text("\(s.audio.bufferFrames) frames").monospacedDigit().fixedSize()
                     }.frame(height: 32).contentShape(Rectangle())
                 }
@@ -197,7 +217,7 @@ private struct Header: View {
                 calibration.toggle()
             } label: {
                 HStack(spacing: 7) {
-                    Image(systemName: "ruler")
+                    Image(systemName: "rectangle").font(.system(size: 14, weight: .medium))
                     Text(
                         layout.fit < 0.9999
                             ? String(format: "%.0f%%", layout.fit * 100)
@@ -216,15 +236,19 @@ private struct Header: View {
             Button {
                 s.showGestureSetup()
             } label: {
-                Image(systemName: s.gestureStatus == .active ? "checkmark.shield.fill" : "shield")
-                    .font(.system(size: 17))
+                let warning = s.capturing && s.gestureStatus != .active
+                Image(systemName: warning ? "exclamationmark.shield" :
+                        s.gestureStatus == .active ? "checkmark.shield.fill" : "shield")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(warning ? Color.apricot : (s.gestureStatus == .active ? .moss : .muted))
+                    .frame(width: 24, height: 34).contentShape(Rectangle())
             }.help("Gesture Lock setup").accessibilityLabel("Gesture Lock")
             #endif
             Button {
                 s.showingKeys.toggle()
             } label: {
                 HStack(spacing: 7) {
-                    Image(systemName: "keyboard").font(.system(size: 16))
+                    Image(systemName: "keyboard").font(.system(size: 16, weight: .medium))
                     Text("Keys").font(.system(size: 13, weight: .semibold)).fixedSize()
                     KeyMark("/", active: s.showingKeys)
                 }
@@ -234,69 +258,38 @@ private struct Header: View {
                 .help("Show or hide all keyboard shortcuts    /")
             options
             Color.clear.frame(width: 94, height: 1)
-        }.padding(.horizontal, 20).lineLimit(1)
+        }.padding(.horizontal, 22).lineLimit(1)
     }
     var sound: some View {
         HStack(spacing: 2) {
             arrow(false)
             Groove(vertical: true).frame(height: 32)
 
-            PanelPicker(name: "Sound", value: s.scene.name) {
-                HStack(spacing: 10) {
-                    Text(s.scene.name).font(.system(size: 20, weight: .regular)).lineLimit(1)
-                        .minimumScaleFactor(0.65)
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .medium))
-                }.frame(width: 208, height: 40).foregroundStyle(.white)
-            } choices: {
-                ChoiceRow(s.discovering ? "Close Discover    I" : "Discover instruments    I", symbol: "sparkles") {
-                    s.toggleDiscovery()
-                }
-                if !s.favorites.isEmpty {
-                    Etch("Saved sounds", 10, 1.4).padding(.leading, 10).padding(.top, 7)
-                    ForEach(s.favorites.indices, id: \.self) { i in
-                        ChoiceRow(s.favorites[i].name, selected: s.scene == s.favorites[i], symbol: "heart.fill") {
-                            s.select(s.favorites[i])
-                        }
-                    }
-                }
-                Etch("Factory sounds", 10, 1.4).padding(.leading, 10).padding(.top, 7)
-                ForEach(Scene.library.indices, id: \.self) { i in
-                    let sound = Scene.library[i]
-                    ChoiceRow(
-                        sound.name, sound.layers.filter(\.enabled).map(\.name).joined(separator: " · "),
-                        selected: s.scene.name == sound.name
-                    ) { s.select(sound) }
-                }
-                if !s.discovery.recent.isEmpty {
-                    Etch("Recently generated", 10, 1.4).padding(.leading, 10).padding(.top, 7)
-                    ForEach(s.discovery.recent.indices, id: \.self) { i in
-                        ChoiceRow(s.discovery.recent[i].name, selected: s.scene == s.discovery.recent[i]) {
-                            s.select(s.discovery.recent[i])
-                        }
-                    }
-                }
-            }
+            SoundLibrary(s: s)
             arrow(true)
+            Groove(vertical: true).frame(height: 25)
             Button {
                 s.favorite()
             } label: {
                 Image(systemName: s.starred ? "heart.fill" : "heart")
                     .foregroundStyle(s.starred ? Color.moss : .white)
-                    .font(.system(size: 16, weight: .regular)).frame(width: 30, height: 38)
+                    .font(.system(size: 16, weight: .regular)).frame(width: 36, height: 40).contentShape(Rectangle())
             }.help("Save or remove this exact sound and mix")
         }
-        .padding(.leading, 5).padding(.trailing, 13)
-        .frame(height: 45).glassDisplay(16)
+        .padding(.horizontal, 7)
+        .frame(height: HeaderControl.height).background(Color.ink.opacity(0.76), in: Capsule())
     }
     func arrow(_ next: Bool) -> some View {
         Button {
             s.change(next ? 1 : -1)
         } label: {
             Image(systemName: next ? "arrow.right" : "arrow.left")
-                .font(.system(size: 13, weight: .regular)).frame(width: 36, height: 38)
+                .font(.system(size: 15, weight: .medium)).frame(width: 36, height: 40)
                 .foregroundStyle(.white.opacity(0.9)).contentShape(Rectangle())
         }.disabled(s.discovering && !next && !s.canGoBack)
-            .help(next ? "Next sound  →" : "Previous sound  ←")
+            .help(s.discovering
+                ? (next ? (s.canGoForward ? "Recall next idea  →" : "Make a new sound  →") : "Recall last idea  ←")
+                : (next ? "Next sound  →" : "Previous sound  ←"))
     }
     var options: some View {
         Menu {
@@ -306,6 +299,7 @@ private struct Header: View {
             Picker("Pitch", selection: $s.keymap.mode) {
                 ForEach(PitchMode.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
             }
+            Toggle("Octave split    \\", isOn: $s.splitOctaves)
             #if !APP_STORE
             Toggle("Enhanced trackpad input", isOn: $s.raw)
             #endif

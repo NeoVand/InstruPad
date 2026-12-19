@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// One visible button owns the full label, bezel and arrow. Don't place an
-/// almost transparent Menu over a drawing. It can disappear from hit testing.
+/// The whole visible face owns a native popover, including the arrow and
+/// the space around the text. This keeps even the borderless controls easy to hit.
 struct PanelPicker<Face: View, Choices: View>: View {
     let name: String
     let value: String
     @ViewBuilder var face: () -> Face
     @ViewBuilder var choices: () -> Choices
+    @Environment(\.bank) private var bank
     @State private var presented = false
     @State private var hovering = false
 
@@ -15,26 +16,29 @@ struct PanelPicker<Face: View, Choices: View>: View {
             presented.toggle()
         } label: {
             face()
-                .brightness(presented || hovering ? 0.13 : 0)
+                .background(bank.light.opacity(presented ? 0.14 : hovering ? 0.075 : 0),
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { hovering = $0 }
         .accessibilityLabel(name).accessibilityValue(value).help(name)
         .popover(isPresented: $presented) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(name).font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary).padding(.horizontal, 10).padding(.top, 4)
+                Text(name).font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color.muted).padding(.horizontal, 11).padding(.top, 5)
+                    .fixedSize(horizontal: false, vertical: true)
                 ViewThatFits(in: .vertical) {
                     list.fixedSize(horizontal: false, vertical: true)
                     ScrollView { list }
                 }.frame(maxHeight: 398)
-            }.frame(width: 262).padding(10)
+            }.frame(width: 282).padding(10)
                 .background(
                     LinearGradient(
-                        colors: [Color(hex: 0x162834), Color(hex: 0x0c151d)],
+                        colors: [Color(hex: 0x142734), Color.coast],
                         startPoint: .top, endPoint: .bottom)
                 )
-                .consoleBank(.chrome)
+                .consoleBank(bank)
+                .font(.system(size: 13, weight: .medium, design: .rounded))
                 .environment(\.colorScheme, .dark)
         }
     }
@@ -50,20 +54,23 @@ struct ChoiceRow: View {
     let selected: Bool
     let symbol: String?
     let steps: [Int]?
+    let curve: PressureCurve?
     let action: () -> Void
+    @Environment(\.bank) private var bank
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isEnabled) private var enabled
     @State private var hovering = false
 
     init(
         _ title: String, _ detail: String? = nil, selected: Bool = false, symbol: String? = nil,
-        steps: [Int]? = nil, action: @escaping () -> Void
+        steps: [Int]? = nil, curve: PressureCurve? = nil, action: @escaping () -> Void
     ) {
         self.title = title
         self.detail = detail
         self.selected = selected
         self.symbol = symbol
         self.steps = steps
+        self.curve = curve
         self.action = action
     }
 
@@ -74,15 +81,28 @@ struct ChoiceRow: View {
         } label: {
             HStack(spacing: 9) {
                 if let symbol {
-                    Image(systemName: symbol).font(.system(size: 16)).frame(width: 22)
+                    Image(systemName: symbol).font(.system(size: 15)).frame(width: 21)
+                        .foregroundStyle(selected ? bank.light : Color.muted)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 13, weight: .medium))
+                    Text(title).font(.system(size: 14, weight: .medium, design: .rounded))
                     if let detail {
-                        Text(detail).font(.system(size: 11)).opacity(0.84)
+                        Text(detail).font(.system(size: 12)).foregroundStyle(Color.muted)
                     }
                 }.fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
+                if let curve {
+                    Canvas { ctx, size in
+                        var line = Path()
+                        for i in 0...36 {
+                            let x = Double(i) / 36
+                            let p = CGPoint(x: size.width * x, y: size.height * (1 - curve.level(x)))
+                            if i == 0 { line.move(to: p) } else { line.addLine(to: p) }
+                        }
+                        ctx.stroke(line, with: .color(selected ? bank.light : Color.muted),
+                            style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    }.frame(width: 48, height: 16).accessibilityHidden(true)
+                }
                 if let steps {
                     HStack(alignment: .bottom, spacing: 2) {
                         ForEach(0..<12, id: \.self) { i in
@@ -91,12 +111,13 @@ struct ChoiceRow: View {
                         }
                     }.accessibilityHidden(true)
                 }
-                Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).opacity(selected ? 1 : 0)
-            }.padding(.vertical, 6).padding(.horizontal, 10)
-                .foregroundStyle(hovering ? Color.white : Color.pearl)
+                Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold))
+                    .opacity(selected ? 1 : 0)
+            }.padding(.vertical, 7).padding(.horizontal, 11)
+                .foregroundStyle(selected ? bank.light : Color.pearl)
                 .background(
-                    hovering ? Color(hex: 0x176472) : Color.cyan.opacity(selected ? 0.14 : 0),
-                    in: RoundedRectangle(cornerRadius: 8)
+                    selected ? bank.light.opacity(hovering ? 0.20 : 0.115) : hovering ? Color.keySurface : .clear,
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                 )
                 .contentShape(Rectangle()).opacity(enabled ? 1 : 0.45)
         }.buttonStyle(.plain).onHover { hovering = $0 && enabled }

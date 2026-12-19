@@ -93,12 +93,14 @@ enum Routing: String, CaseIterable, Codable {
 }
 
 struct Layer: Equatable, Codable {
+    static let struck = [2, 3, 5, 10, 17, 18, SynthEngine.electric.rawValue]
     var patch: Int
     var gain: Double
     var octave: Int
     var pan: Double
     var enabled: Bool
     var route: Routing
+    var design: SynthDesign? = nil
 
     init(_ patch: Int, _ gain: Double, _ octave: Int = 0, pan: Double = 0, route: Routing = .both, on: Bool = true) {
         self.patch = patch
@@ -108,15 +110,19 @@ struct Layer: Equatable, Codable {
         self.route = route
         enabled = on
     }
-    var name: String { Scene.patches[patch] }
+    var name: String {
+        if let design { return design.name }
+        return Scene.patches[patch]
+    }
 }
 
 struct Scene: Equatable, Codable {
-    static let patches = [
+    static let chordTrim = 0.55
+    static let patches = InstrumentNames([
         "Halo", "Prism", "Velvet", "Koto", "Drift", "Marimba", "Pulse",
         "Nova", "Low Tide", "Ember", "Celeste", "Bloom",
-        "Tenor Sax", "Solo Violin", "Cellos", "Flute", "Undertow",
-    ]
+        "Tenor Sax", "Solo Violin", "Cellos", "Flute", "Undertow", "Upright", "Silk",
+    ])
     var name: String
     var layers: [Layer]
     var tone = 0.56, attack = 0.20, release = 0.42, vibrato = 0.20
@@ -135,7 +141,8 @@ struct Scene: Equatable, Codable {
             master: Float(volume), tone: Float(tone), attack: Float(attack),
             release: Float(release), vibrato: Float(vibrato), reverb: Float(reverb),
             delay: Float(delay), feedback: Float(feedback), compression: Float(compression),
-            drive: Float(drive), delaySeconds: Float(min(1.5, delayBeats * 60 / Double(bpm))))
+            drive: Float(drive), delaySeconds: Float(min(1.5, delayBeats * 60 / Double(bpm))),
+            chords: Float(Scene.chordTrim), duet: 0.60, bpm: Float(bpm))
     }
 
     static let undertow = Scene(
@@ -155,7 +162,24 @@ struct Scene: Equatable, Codable {
         tone: 0.58, attack: 0.12, release: 0.42, vibrato: 0.08, reverb: 0.37, delay: 0.05,
         feedback: 0.23, compression: 0.34, drive: 0.04, blend: .morph)
 
-    static let library = [
+    static let stillwater = Scene(
+        name: "Stillwater",
+        layers: [Layer(17, 0.89), Layer(4, 0.15, pan: -0.15, on: false), Layer(14, 0.32, route: .chords, on: false)],
+        tone: 0.53, attack: 0.10, release: 0.53, vibrato: 0, reverb: 0.36, delay: 0.03,
+        feedback: 0.18, compression: 0.27, drive: 0.02)
+
+    static let silk = Scene(
+        name: "Silk",
+        layers: [
+            Layer(18, 0.74, pan: 0.05, route: .melody),
+            Layer(17, 0.57, pan: -0.13),
+            Layer(4, 0.24, pan: 0.16, route: .chords),
+        ],
+        tone: 0.46, attack: 0.08, release: 0.65, vibrato: 0.08, reverb: 0.54, delay: 0.095,
+        feedback: 0.22, compression: 0.29, drive: 0.02)
+
+    static let library = originals + SynthBank.scenes
+    static let originals = [
         Scene(
             name: "La Jolla", layers: [Layer(2, 0.72), Layer(0, 0.48, pan: -0.12), Layer(10, 0.19, 1, pan: 0.17)],
             tone: 0.61, release: 0.54, reverb: 0.38, delay: 0.23),
@@ -200,6 +224,6 @@ struct Scene: Equatable, Codable {
         Scene(
             name: "Driftwood", layers: [Layer(3, 0.83), Layer(2, 0.4, -1), Layer(5, 0.27)],
             tone: 0.52, attack: 0.13, release: 0.43, reverb: 0.27, delay: 0.19),
-        undertow, seaGlass,
+        undertow, seaGlass, stillwater, silk,
     ]
 }

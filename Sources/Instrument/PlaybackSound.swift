@@ -32,12 +32,12 @@ extension Hit {
     mutating func updateStrikes(wide: Bool) {
         var mask: UInt8 = 0
         for (i, layer) in layers.enumerated() {
-            let plucked = [2, 3, 5, 10].contains(layer.patch)
+            let struck = Layer.struck.contains(layer.patch)
             // Leave the long pad underneath a new hammer, breath or bow.
             // Explicit Snap still strikes the entire stack.
-            let pulse = phrase?.repeated == true && ![0, 4, 11].contains(layer.patch)
+            let pulse = phrase?.repeated == true && ![0, 4, 11, 28, 29, 33].contains(layer.patch)
             let oldSample = phrase == nil && wide && (12...15).contains(layer.patch)
-            if source?.mode == .snap || plucked || pulse || oldSample {
+            if source?.mode == .snap || struck || pulse || oldSample {
                 mask |= 1 << i
             }
         }
@@ -65,7 +65,7 @@ struct PlaybackSound: Codable, Equatable {
             let prior = old.layers[i]
             guard slots.contains(i) || prior != part else { continue }
             if slots.contains(i) || prior.patch != part.patch || prior.enabled != part.enabled
-                || prior.route != part.route
+                || prior.route != part.route || prior.design != part.design
             {
                 edits[i] = Edit(replacement: part)
             } else {
@@ -79,7 +79,9 @@ struct PlaybackSound: Codable, Equatable {
     }
 
     func apply(to hit: inout Hit, wide: Bool) {
-        guard !isOriginal else { return }
+        // The accompaniment has its own instrument and mix. Changing the
+        // lead during playback must not turn the bass into a solo violin.
+        guard !isOriginal, hit.flowPart == nil else { return }
         let input = hit.playbackInput
         if let blend, input == .pad { hit.blend = blend == .stack ? nil : blend }
         for (i, edit) in edits where (0..<3).contains(i) {
@@ -117,6 +119,9 @@ func switchLayers(from old: Hit, to hit: Hit, on ptr: OpaquePointer) {
         guard let before, before.enabled, before.patch == after.patch else {
             perform(BeatEvent(beat: 0, kind: .on, hit: current), on: ptr, only: i)
             continue
+        }
+        if before.design != after.design {
+            rsShape(ptr, id, after.settings.shape)
         }
         if oldGains[i] != gains[i] || before.pan != after.pan {
             rsLevel(ptr, id, Float(gains[i]), Float(after.pan))

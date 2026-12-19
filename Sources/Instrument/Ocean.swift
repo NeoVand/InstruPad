@@ -5,9 +5,12 @@ import simd
 
 struct Ocean: NSViewRepresentable {
     let studio: Studio
+    let padFraction: CGFloat
     func makeNSView(context: Context) -> MTKView {
         let view = MTKView(frame: .zero, device: MTLCreateSystemDefaultDevice())
-        view.clearColor = MTLClearColor(red: 0.01, green: 0.1, blue: 0.2, alpha: 1)
+        view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        view.layer?.isOpaque = false
+        context.coordinator.padFraction = Float(padFraction)
         view.delegate = context.coordinator
         // A display link can be unavailable on a virtual screen or a headless
         // Mac. Drive renders explicitly on the same run loop as the touch state.
@@ -15,7 +18,9 @@ struct Ocean: NSViewRepresentable {
         context.coordinator.connect(view)
         return view
     }
-    func updateNSView(_ view: MTKView, context: Context) {}
+    func updateNSView(_ view: MTKView, context: Context) {
+        context.coordinator.padFraction = Float(padFraction)
+    }
     func makeCoordinator() -> Water { Water(studio) }
 }
 
@@ -36,8 +41,8 @@ private struct Wake {
     var live = true
     var released = false
 
-    init(_ hit: Hit) {
-        point = SIMD2(Float(hit.x), Float(1 - hit.slide))
+    init(_ hit: Hit, split: Bool) {
+        point = SIMD2(Float(hit.x), Float(1 - hit.displayY(split: split)))
         drift = point
         trail = point
         pitch = Float(hit.soundingPitch)
@@ -45,10 +50,10 @@ private struct Wake {
         seed = Float(hit.id % 67) * 1.3247
     }
 
-    mutating func follow(_ hit: Hit, live: Bool, dt: Float) {
+    mutating func follow(_ hit: Hit, split: Bool, live: Bool, dt: Float) {
         self.live = live
         released = false
-        let input = SIMD2(Float(hit.x), Float(1 - hit.slide))
+        let input = SIMD2(Float(hit.x), Float(1 - hit.displayY(split: split)))
         let k = 1 - exp(-dt / 0.038)
         motion += (simd_clamp((input - point) / dt, SIMD2(repeating: -2), SIMD2(repeating: 2)) - motion) * k
         point = input
@@ -243,6 +248,9 @@ struct CausticProjector {
 
 final class Water: NSObject, MTKViewDelegate {
     let studio: Studio
+    // Full width for standalone movie exports. On the deck, project the
+    // sensor onto the center of a larger body of water before the simulation.
+    var padFraction: Float = 1
     private var queue: MTLCommandQueue?
     private var refract: MTLRenderPipelineState?
     private var composite: MTLRenderPipelineState?
@@ -337,16 +345,16 @@ final class Water: NSObject, MTKViewDelegate {
     private func parameters(size: CGSize, scale: Float, columns: Int, rows: Int, dt: Float) -> [SIMD4<Float>] {
         let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let now = frameTime ?? (CACurrentMediaTime() - start)
-        let hits = Array(studio.hits.values)
-        let notes = hits + Array(studio.loop.sounding.values)
+        let notes = studio.surfaceNotes
         let active = Set(notes.map(\.id))
-        let live = Set(hits.map(\.id))
+        let live = Set(studio.hits.values.map(\.id))
         for id in ripples.keys where !active.contains(id) {
             ripples[id]?.release(dt: dt)
             if (ripples[id]?.amplitude ?? 0) < 0.01 { ripples[id] = nil }
         }
+        let split = studio.splitOctaves
         for hit in notes {
-            ripples[hit.id, default: Wake(hit)].follow(hit, live: live.contains(hit.id), dt: dt)
+            ripples[hit.id, default: Wake(hit, split: split)].follow(hit, split: split, live: live.contains(hit.id), dt: dt)
         }
         if !reduce { for id in ripples.keys { ripples[id]?.advance(dt) } }
         let ordered = ripples.sorted { a, b in
@@ -365,17 +373,32 @@ final class Water: NSObject, MTKViewDelegate {
         glow += (Float(unit(studio.peak)) - glow) * (1 - exp(-dt / 0.10))
         data[0] = SIMD4(reduce ? 0 : Float(now), w, h, reduce ? 0 : glow)
         data[1] = SIMD4(Float(columns), Float(rows), Float(ordered.count), scale)
-        data[2] = SIMD4(Float(playing), Float(map.count), h, reduce ? 1 : 0)
-        for (i, lane) in LaneSignal.read(map, notes).enumerated() {
-            data[i + 3] = SIMD4(Float((lane.pitch % 12 + 12) % 12), lane.on ? 1 : 0, Float(lane.bend), 0)
+        data[2] = SIMD4(Float(playing), Float(map.count), padFraction, reduce ? 1 : 0)
+        let lower = LaneSignal.read(map, notes, upperRow: split ? false : nil)
+        let upper = split ? LaneSignal.read(map, notes, upperRow: true) : []
+        for (i, lane) in lower.enumerated() {
+            data[i + 3] = SIMD4(Float(lane.pitch % 12), lane.packed, split ? upper[i].packed : 0, split ? 1 : 0)
         }
         for (i, entry) in ordered.enumerated() {
             let slot = i < playing ? playing - i - 1 : i
-            entry.value.write(to: &data, at: 14 + slot * 9, size: SIMD2(w, h), scale: scale)
+            entry.value.write(to: &data, at: 14 + slot * 9, size: SIMD2(w * padFraction, h), scale: scale)
         }
+        let firstClick = data.count + 1
         studio.clicks.write(to: &data, at: clickPreviewTime ?? ProcessInfo.processInfo.systemUptime)
+        if padFraction < 1 {
+            // Transform each x once, including both ends of the trail. This
+            // keeps the wake, click ripple and lens at the same physical point.
+            for i in stride(from: 14, to: firstClick - 1, by: 9) {
+                data[i].x = waterX(data[i].x)
+                data[i + 7].x = waterX(data[i + 7].x)
+                data[i + 7].z = waterX(data[i + 7].z)
+            }
+            for i in firstClick..<data.count { data[i].x = waterX(data[i].x) }
+        }
         return data
     }
+
+    func waterX(_ x: Float) -> Float { 0.5 + (x - 0.5) * padFraction }
 
     func draw(in view: MTKView) {
         guard let device = view.device, let field, let propagate, let bed, let refract, let meniscus, let labels,

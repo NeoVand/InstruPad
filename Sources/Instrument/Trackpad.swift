@@ -50,6 +50,7 @@ struct PadFinger: Equatable, Sendable {
 /// performance window can play contacts. Keyboard handling stays with the app.
 final class TrackpadView: NSView {
     var onFrame: (([PadFinger]) -> Void)?
+    var onSuspend: (() -> Void)?
     /// Set before capture. Called serially on the producing thread. Enqueue
     /// the frame and return without touching AppKit or reentering this view.
     @MainActor var onSensorFrame: SensorRelay.Sink?
@@ -145,6 +146,8 @@ final class TrackpadView: NSView {
         if notification.name == NSWorkspace.screensDidSleepNotification { screenAsleep = true }
         if notification.name == NSWorkspace.sessionDidResignActiveNotification { sessionSuspended = true }
         releaseCapture()
+        // Latch deliberately ignores an ordinary empty contact frame.
+        if screenAsleep || sessionSuspended { onSuspend?() }
     }
 
     private var captureEligible: Bool {

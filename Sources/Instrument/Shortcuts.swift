@@ -6,36 +6,29 @@ enum PlayingKeys {
     static let chords: [UInt16] = [18, 19, 20, 21, 23, 22, 26]
 }
 
-/// A small top-lit key legend. Avoids a separate outlined button for every hint.
+/// Shortcuts use a quiet keycap. The playable note row has round keys.
 struct KeyMark: View {
     let key: String
     var active: Bool
     var size: CGFloat
-    init(_ key: String, active: Bool = false, size: CGFloat = 12) {
+    var note: Bool
+    init(_ key: String, active: Bool = false, size: CGFloat = 12, note: Bool = false) {
         self.key = key
         self.active = active
         self.size = size
+        self.note = note
     }
     var body: some View {
+        let side = size * (note ? 2.08 : 1.62)
         Text(verbatim: key)
             .font(.system(size: size, weight: .semibold, design: .rounded))
-            .foregroundStyle(active ? Color.ink : Color(hex: 0xc8dfec))
+            .foregroundStyle(active ? Color.ink : note ? .pearl : .muted)
             .lineLimit(1).fixedSize()
-            .padding(.horizontal, size * 0.38)
-            .frame(minWidth: size * 1.55, minHeight: size * 1.52)
-            .background {
-                // Paint the bevel in a single pass. Blurring two shadows
-                // per key forced extra work on every instrument-light frame.
-                RoundedRectangle(cornerRadius: size * 0.37, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            stops: [
-                                .init(color: active ? Color.white : Color(hex: 0x60717c), location: 0),
-                                .init(color: active ? Color.white : Color(hex: 0x344752), location: 0.07),
-                                .init(color: active ? Color.moss : Color(hex: 0x1a2b36), location: 0.91),
-                                .init(color: active ? Color(hex: 0x30b6aa) : Color(hex: 0x09131c), location: 1),
-                            ], startPoint: .top, endPoint: .bottom))
-            }.accessibilityHidden(true).allowsHitTesting(false)
+            .padding(.horizontal, note ? 0 : size * 0.38)
+            .frame(minWidth: side, minHeight: side)
+            .background(active ? Color.moss : Color.muted.opacity(note ? 0.115 : 0.095),
+                in: RoundedRectangle(cornerRadius: note ? side / 2 : size * 0.41, style: .continuous))
+            .accessibilityHidden(true).allowsHitTesting(false)
     }
 }
 
@@ -53,7 +46,7 @@ struct ShortcutMap: View {
     #endif
 
     var body: some View {
-        VStack(spacing: 9) {
+        VStack(spacing: 6) {
             HStack(spacing: 10) {
                 Image(systemName: "keyboard").font(.system(size: 18)).foregroundStyle(Color.moss)
                 Text("Mac keyboard").font(.system(size: 18, weight: .semibold))
@@ -92,15 +85,16 @@ struct ShortcutMap: View {
                     [
                         ("← →", s.discovering ? "Back / next idea" : "Previous / next"),
                         ("U", "Load Undertow"), ("N", "Neural on / off"), ("T", "Cycle profile"),
-                        ("E", "LFO destination"), ("Z X", "Octave down / up"), ("↓ ↑", "Volume down / up"),
-                        ("O", "Layer mode"), (",  .", "Tremolo / echo"),
+                        ("E", "LFO destination"), ("V", "Hand / Hold / Sync"), ("Z X", "Octave down / up"), ("↓ ↑", "Volume down / up"),
+                        ("O", "Layer mode"), (",  .", "Tremolo / echo"), ("⌥↓ ↑", "Chord volume"),
                     ])
                 column(
                     "Touch",
                     [
                         ("Space", "Sustain"), ("B", "Hold pitch"), ("Shift", "Bend / accent"),
                         ("C", "Pressure curve"), ("Q W", "Set light / full"), ("[ ]", "Sensitivity − / +"),
-                        ("0", "Reset in curve"),
+                        ("⌥A", "Arpeggiator"),
+                        ("0", "Reset in curve"), ("\\", "Octave split"),
                     ] + Self.repeatKey + [("⇧ drag", "Fine control")])
                 column(
                     "Loop & Discover",
@@ -108,12 +102,15 @@ struct ShortcutMap: View {
                         ("R", "Record / overdub"), ("P", "Play / stop"), ("M", "Metronome"),
                         ("⌘Z", "Undo last take"), ("⌘E", "Export WAV"),
                         ("I", s.discovering ? "Close Discover" : "Open Discover"),
-                        ("V", "Listen in Discover"), ("− =", "Dislike / like"),
+                        ("V", "Listen in Discover"), ("− =", "Dislike / like"), ("⌥→", "Make new synth"),
+                        ("8   9", "Duet / next style"), ("0", "Next partner"), ("− =", "Fill in Duet"), ("`", "Latch Duet"),
                     ])
                 column(
                     "App",
                     [
-                        ("Return", "Perform / controls"), ("/", "Keyboard map"), ("?  ⌘/", "Playing guide"),
+                        ("Return", "Perform / controls"), ("Tab", "Live in Perform"),
+                        ("− =", "Live group"), ("← →", "Live control"), ("↓ ↑", "Live value"),
+                        ("/", "Keyboard map"), ("?  ⌘/", "Playing guide"),
                         ("⌃⌘F", "Full screen"), ("⌘H", "Hide"), ("⌘W", "Close"),
                     ] + Self.restartKey + [("⌘Q", "Quit"), ("Esc", "Silence all")])
             }.padding(.top, 5)
@@ -123,14 +120,14 @@ struct ShortcutMap: View {
 
     private func column(_ title: String, _ rows: [(String, String)]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Etch(title, 11, 1.35).foregroundStyle(Color(hex: 0x90b4c6)).frame(height: 23)
+            Etch(title, 11, 1.35).foregroundStyle(Color(hex: 0x90b4c6)).frame(height: 20)
             ForEach(rows.indices, id: \.self) { i in
                 let row = rows[i]
                 HStack(spacing: 7) {
                     Text(verbatim: row.0).font(.system(size: 13, weight: .semibold, design: .rounded))
                         .frame(width: 45, alignment: .leading).foregroundStyle(Color.moss)
                     Text(row.1).font(.system(size: 13, weight: .medium))
-                }.frame(maxHeight: .infinity).lineLimit(1).minimumScaleFactor(0.85)
+                }.frame(height: 15).lineLimit(1).minimumScaleFactor(0.85)
                     .accessibilityElement(children: .combine)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -143,17 +140,8 @@ struct ShortcutMap: View {
             Text(verbatim: key).font(.system(size: 15, weight: .bold)).foregroundStyle(lit ? Color.ink : tint)
             Text(verbatim: detail).font(.system(size: chord ? 12 : 13, weight: .medium))
                 .foregroundStyle(lit ? Color.ink : Color.pearl).lineLimit(1).minimumScaleFactor(0.72)
-        }.frame(maxWidth: .infinity).frame(height: 34)
-            .background {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: lit ? [.white, tint] : [Color(hex: 0x2b3e4a), Color(hex: 0x10202b)],
-                            startPoint: .top, endPoint: .bottom)
-                    )
-                    .shadow(color: .white.opacity(0.27), radius: 0.4, y: -0.7)
-                    .shadow(color: lit ? tint.opacity(0.48) : .black, radius: lit ? 7 : 2, y: 2)
-            }
+        }.frame(maxWidth: .infinity).frame(height: 29)
+            .background(lit ? tint : Color.keySurface, in: RoundedRectangle(cornerRadius: 10))
             .contentShape(Rectangle())
             .modifier(MapKeyPress(s: s, code: code))
             .accessibilityElement(children: .ignore)

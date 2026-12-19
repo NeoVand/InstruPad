@@ -145,8 +145,9 @@ struct MotionLFO {
     private var phase = 0.0, outputPhase = 0.0, hz = 0.0
     private var envelope = MotionEnvelope()
     private var last: Double
-    private var coasting = 0.0, tailDepth = 0.0
+    private var fadeProgress = 0.0, tailDepth = 0.0
     private(set) var tracking = false
+    var measuredHz: Double? { tracking ? hz : nil }
 
     init(_ f: PadFinger, at time: Double) {
         x = StrokeAxis(f.x, time)
@@ -196,15 +197,17 @@ struct MotionLFO {
             envelope.follow(
                 targetDepth, dt: starting ? min(dt, 1.0 / 60) : dt, tau: targetDepth > envelope.value ? 0.025 : 0.052)
             tailDepth = envelope.value
-            coasting = 0
+            fadeProgress = 0
         } else {
-            coasting += dt
-            guard hz > 0, coasting < settings.lfoRelease else {
+            // Accumulate progress so lengthening a running fade never
+            // jumps back to the louder start of its envelope.
+            fadeProgress += dt / settings.lfoRelease
+            guard hz > 0, fadeProgress < 1 else {
                 envelope = MotionEnvelope()
                 hz = 0
                 return nil
             }
-            envelope = MotionEnvelope(tailDepth * (0.5 + 0.5 * cos(.pi * coasting / settings.lfoRelease)))
+            envelope = MotionEnvelope(tailDepth * (0.5 + 0.5 * cos(.pi * fadeProgress)))
         }
         phase += step
         phase -= floor(phase)
@@ -216,5 +219,131 @@ struct MotionLFO {
         return MotionWave(
             route: settings.lfoRoute, hz: Float(min(14, hz * ratio)), depth: Float(depth),
             wave: Float(depth * sin(angle)), quadrature: Float(depth * cos(angle)))
+    }
+}
+
+enum MotionSource: String, Codable, CaseIterable {
+    case hand = "Hand", hold = "Hold", sync = "Sync"
+
+    var next: Self {
+        switch self {
+        case .hand: return .hold
+        case .hold: return .sync
+        case .sync: return .hand
+        }
+    }
+
+    var hint: String {
+        switch self {
+        case .hand: return "Each finger sets its own rhythm. Fade controls how long it coasts."
+        case .hold: return "Rock one finger to lead all touches. The rhythm carries across lifts until you leave Hold."
+        case .sync: return "At 1×, follow each beat of the loop, Duet or the tempo dial."
+        }
+    }
+}
+
+/// A shared clock belongs to the performance, never to a particular finger ID.
+/// Only genuine reversals can teach Hold a new rate. No synthetic contacts,
+/// pressure pulses, or repeat attacks are injected into the gesture model.
+struct MotionClock {
+    private var source = MotionSource.hand
+    private var phase = 0.0
+    private var baseHz = 0.0
+    private var last: Double?
+    private var strength = MotionEnvelope()
+    private var leader: Int?
+    private var learnedAt: Double?
+    private var previousRate = 0.0
+
+    mutating func update(
+        _ tones: inout [Int: NeuralTone], model: GestureModel, settings s: NeuralSettings,
+        transport: FlowTransport, duet: FlowMeter?, at time: Double
+    ) {
+        guard s.enabled, s.depth > 0 else {
+            self = MotionClock()
+            return
+        }
+        let dt = max(0, time - (last ?? time))
+        last = time
+        let ratio = s.lfoRate.factor
+        let capture = s.lfoSource == .hold && source == .hand && time - (learnedAt ?? -.infinity) < 1.5
+        if source != s.lfoSource && !capture {
+            self = MotionClock()
+            last = time
+        }
+        source = s.lfoSource
+        var target: Double?
+        if source == .sync {
+            baseHz = Double(transport.bpm) / 60
+            if let anchor = transport.anchor {
+                // Follow tempo edits and changes to a playing loop without
+                // jumping to an arbitrary phase on the next sensor report.
+                target = (time - anchor) * baseHz * ratio
+            } else if let duet, duet.running {
+                baseHz = duet.bpm / 60
+                target = duet.beat * ratio
+            }
+        } else {
+            var candidate: (id: Int, wave: MotionWave)?
+            for (id, tone) in tones {
+                guard let wave = tone.articulation?.lfo, model.measuredHz(id) != nil,
+                    wave.depth > 0.12 * Float(s.lfoAmount) else { continue }
+                if let best = candidate,
+                    best.id == leader || (id != leader && (best.wave.depth > wave.depth ||
+                        (best.wave.depth == wave.depth && best.id < id))) { continue }
+                candidate = (id, wave)
+            }
+            if let (id, wave) = candidate, let speed = model.measuredHz(id) {
+                leader = id
+                baseHz = baseHz == 0 || source == .hand ? speed
+                    : baseHz + (speed - baseHz) * (1 - exp(-dt / 0.055))
+                learnedAt = time
+                let angle = atan2(Double(wave.wave), Double(wave.quadrature)) / (2 * .pi)
+                target = angle
+                if source == .hand {
+                    phase = angle
+                    previousRate = Double(wave.hz)
+                    strength = MotionEnvelope(Double(wave.depth))
+                }
+            } else if source == .hand {
+                // Capture a coasting waveform at its current phase and level,
+                // including the release envelope, without treating it as
+                // evidence of a new tempo.
+                if let leader, let tail = tones[leader]?.articulation?.lfo {
+                    phase = atan2(Double(tail.wave), Double(tail.quadrature)) / (2 * .pi)
+                    previousRate = Double(tail.hz)
+                    strength = MotionEnvelope(Double(tail.depth))
+                } else {
+                    phase += dt * previousRate
+                    phase -= floor(phase)
+                    strength = MotionEnvelope()
+                    leader = nil
+                }
+            }
+            guard source == .hold else { return }
+        }
+
+        let speed = min(14, baseHz * ratio)
+        guard speed > 0, s.lfoAmount > 0 else {
+            strength = MotionEnvelope()
+            for id in tones.keys { tones[id]?.articulation?.lfo = nil }
+            return
+        }
+        let starting = previousRate == 0 || dt > 0.20
+        phase += dt * previousRate
+        if let target {
+            let error = target - phase
+            phase += (error - error.rounded()) * (starting ? 1 : 1 - exp(-dt / 0.074))
+        }
+        phase -= floor(phase)
+        previousRate = speed
+        if starting { strength = MotionEnvelope() }
+        strength.follow(s.lfoAmount, dt: min(dt, 1.0 / 30), tau: 0.032)
+        let depth = strength.value
+        let angle = 2 * Double.pi * phase
+        let wave = MotionWave(
+            route: s.lfoRoute, hz: Float(speed), depth: Float(depth),
+            wave: Float(depth * sin(angle)), quadrature: Float(depth * cos(angle)))
+        for id in tones.keys { tones[id]?.articulation?.lfo = depth > 0 ? wave : nil }
     }
 }

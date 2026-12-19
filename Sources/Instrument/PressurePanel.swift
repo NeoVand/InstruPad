@@ -7,7 +7,7 @@ struct PressurePanel: View {
     private var curve: PressureCurve { s.pressureCurve }
     private var after: AftertouchCurve? { s.editingAftertouch ? s.neural.aftertouch : nil }
     private let sky = Color(hex: 0xb5d5e6)
-    private let amber = Bank.pressure.light
+    private let amber = Color.apricot
     #if APP_STORE
     private let aftertouchLabel = "FORCE TOUCH"
     private let aftertouchTip = "Press past the first click to shape one note. Lower Start for a lighter response."
@@ -38,15 +38,11 @@ struct PressurePanel: View {
     }
 
     private var trace: some View {
-        let curve = curve
+        let plot = PressurePlot(curve: curve, after: after)
         return Group {
-            // The protected level may diverge from the raw pressure while
-            // rocking. Show what reached the synth, keeping raw input for Q/W.
             let touches = s.lights.contacts
-            let dominant = touches.max { $0.input < $1.input }
-            let input = dominant?.input ?? preview
-            let level = after.map { $0.amount(input) } ?? curve.level(input)
-            let output = (after == nil ? dominant?.level : dominant?.aftertouch) ?? level
+            let input = touches.max() ?? preview
+            let output = plot.output(input)
             VStack(spacing: 5) {
                 HStack(spacing: 6) {
                     ForEach([false, true], id: \.self) { second in
@@ -76,21 +72,18 @@ struct PressurePanel: View {
                     }
                 }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.90).frame(height: 26)
                 GeometryReader { g in
-                    ZStack {
-                        PressureTrace(curve: curve, after: after)
-                        PressurePoints(lights: s.lights, preview: (input, output), aftertouch: after != nil)
-                    }
-                    .padding(.vertical, 5)
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 0).onChanged {
-                            guard !s.capturing else { return }
-                            preview = unit($0.location.x / max(1, g.size.width))
-                        }
-                    )
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(after == nil ? "Pressure to level" : "Pressure to aftertouch")
-                    .accessibilityValue("\(percent(input)) to \(percent(output))")
+                    PressureTrace(plot: plot, lights: s.lights, preview: preview)
+                        .padding(.vertical, 5)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 0).onChanged {
+                                guard !s.capturing else { return }
+                                preview = unit($0.location.x / max(1, g.size.width))
+                            }
+                        )
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(after == nil ? "Pressure to level" : "Pressure to aftertouch")
+                        .accessibilityValue("\(percent(input)) to \(percent(output))")
                 }
                 HStack {
                     Text("0%")
@@ -214,18 +207,41 @@ struct PressurePanel: View {
     private func percent(_ value: Double) -> String { "\(Int((value * 100).rounded()))%" }
 }
 
-/// The compact and expanded curves share the same sample positions. Keep
-/// the contact layer separate so the contours stay still during a gesture.
-struct PressurePoints: View {
+/// Draw the raw pressure against its current calibration. A protected note
+/// can keep sounding during a dip in load, and aftertouch can lag a strike.
+/// Neither of those envelopes is a coordinate on this transfer function.
+struct PressurePlot {
+    let curve: PressureCurve
+    var after: AftertouchCurve? = nil
+
+    var anchors: [Double] { after.map { [$0.start, $0.peak] } ?? [curve.softPoint, curve.fullPoint] }
+
+    func output(_ input: Double) -> Double { after?.amount(input) ?? curve.level(input) }
+
+    func point(_ input: Double, in size: CGSize) -> CGPoint {
+        let x = unit(input)
+        return CGPoint(x: x * size.width, y: (1 - output(x)) * size.height)
+    }
+
+    func samples(width: Double) -> [Double] {
+        // Keep both corners exact, even when a narrow custom range reaches
+        // full level between two pixels of the compact graph.
+        let count = max(256, Int(width))
+        return ((0...count).map { Double($0) / Double(count) } + anchors).sorted()
+    }
+}
+
+/// Keep the contact layer separate so the contours stay still during a gesture.
+private struct PressurePoints: View {
+    let plot: PressurePlot
     let lights: ConsoleLights
-    var preview: (input: Double, level: Double)? = nil
-    var aftertouch = false
+    let preview: Double?
 
     var body: some View {
         let touches = lights.contacts
         Canvas { ctx, size in
-            func mark(_ input: Double, _ level: Double) {
-                let p = CGPoint(x: input * size.width, y: (1 - level) * size.height)
+            func mark(_ input: Double) {
+                let p = plot.point(input, in: size)
                 if preview != nil {
                     var guides = Path()
                     guides.move(to: CGPoint(x: p.x, y: size.height))
@@ -236,9 +252,9 @@ struct PressurePoints: View {
                 pressureLight(&ctx, at: p, tint: .moss, size: 4)
             }
             if touches.isEmpty, let preview {
-                mark(preview.input, preview.level)
+                mark(preview)
             } else {
-                for touch in touches { mark(touch.input, aftertouch ? touch.aftertouch : touch.level) }
+                for input in touches { mark(input) }
             }
         }.allowsHitTesting(false)
     }
@@ -259,43 +275,35 @@ private func pressureLight(_ ctx: inout GraphicsContext, at p: CGPoint, tint: Co
 }
 
 struct PressureTrace: View {
-    let curve: PressureCurve
-    var after: AftertouchCurve? = nil
+    let plot: PressurePlot
+    let lights: ConsoleLights
+    var preview: Double? = nil
     var body: some View {
         Canvas { ctx, size in
             func point(_ x: Double, _ y: Double) -> CGPoint {
                 CGPoint(x: size.width * x, y: size.height * (1 - y))
             }
-            let cyan = Color(hex: 0x57e7ff)
-            let amber = Bank.pressure.light
-            let anchors = after.map { [$0.start, $0.peak] } ?? [curve.softPoint, curve.fullPoint]
-            func output(_ x: Double) -> Double { after?.amount(x) ?? curve.level(x) }
-            // A floating scale leaves the curve readable at every sensitivity.
-            var scale = Path()
-            for i in 0...20 {
-                let x = Double(i) / 20
-                scale.move(to: point(x, 0))
-                scale.addLine(to: point(x, i % 5 == 0 ? 0.12 : 0.04))
+            // A quiet quarter-scale grid keeps calibration readable at both
+            // thumbnail and editor sizes, without a second scale on the axis.
+            var grid = Path()
+            let columns = size.width > 300 ? 20 : 10
+            for column in 0...columns {
+                for row in 0...4 {
+                    let p = point(Double(column) / Double(columns), Double(row) / 4)
+                    grid.addEllipse(in: CGRect(x: p.x - 0.85, y: p.y - 0.85, width: 1.7, height: 1.7))
+                }
             }
-            ctx.stroke(scale, with: .color(.white.opacity(0.34)), lineWidth: 0.8)
-            var guides = Path()
-            for x in anchors {
-                guides.move(to: point(x, 0))
-                guides.addLine(to: point(x, 1))
-            }
-            ctx.stroke(
-                guides, with: .color(amber.opacity(0.35)),
-                style: StrokeStyle(lineWidth: 0.75, dash: [1, 4]))
+            ctx.fill(grid, with: .color(Color.muted.opacity(0.29)))
 
-            let count = max(96, Int(size.width))
-            let levels = (0...count).map { output(Double($0) / Double(count)) }
+            let inputs = plot.samples(width: size.width)
+            let levels = inputs.map(plot.output)
             let highlight = GraphicsContext.Shading.linearGradient(
-                Gradient(colors: [cyan, Color(hex: 0xcdffff), .white, amber]),
+                Gradient(colors: [.moss, Color(hex: 0x99fae7), .moss]),
                 startPoint: point(0, 0), endPoint: point(1, 1))
             var top = Path()
             top.move(to: point(0, 0))
-            for i in 1...count {
-                top.addLine(to: point(Double(i) / Double(count), levels[i]))
+            for i in inputs.indices.dropFirst() {
+                top.addLine(to: point(inputs[i], levels[i]))
             }
             var fill = top
             fill.addLine(to: point(1, 0))
@@ -303,7 +311,7 @@ struct PressureTrace: View {
             ctx.fill(
                 fill,
                 with: .linearGradient(
-                    Gradient(colors: [amber.opacity(0.36), cyan.opacity(0.15), cyan.opacity(0.02)]),
+                    Gradient(colors: [Color.moss.opacity(0.30), Color.moss.opacity(0.08), .clear]),
                     startPoint: point(0, 1), endPoint: point(0, 0)))
             // The bright leading edge is always the exact transfer function.
             // Finer lines below it tilt into the shadow like a folded ribbon.
@@ -311,8 +319,8 @@ struct PressureTrace: View {
                 let t = Double(j) / 12
                 var line = Path()
                 line.move(to: point(0, 0))
-                for i in 1...count {
-                    let x = Double(i) / Double(count)
+                for i in inputs.indices.dropFirst() {
+                    let x = inputs[i]
                     let y = levels[i] * exp(-t * (0.48 + 1.7 * t + 0.4 * cos(11 * x - 5 * t)))
                     line.addLine(to: point(x, y))
                 }
@@ -325,9 +333,11 @@ struct PressureTrace: View {
             ctx.stroke(top, with: highlight, lineWidth: 4)
             ctx.opacity = 1
             ctx.stroke(top, with: highlight, lineWidth: 1.5)
-            for x in anchors {
-                pressureLight(&ctx, at: point(x, output(x)), tint: amber, size: 3.2)
+            for x in plot.anchors {
+                pressureLight(&ctx, at: plot.point(x, in: size), tint: .apricot, size: 3.2)
             }
+        }.overlay {
+            PressurePoints(plot: plot, lights: lights, preview: preview)
         }
     }
 }

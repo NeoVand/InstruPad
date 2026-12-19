@@ -6,6 +6,9 @@ import IOKit
 /// Geometry of the active sensor area, in physical millimetres and logical
 /// screen points. Read when the window changes displays or display mode.
 struct PadGeometry: Equatable {
+    // Only the two sensor extents are reported. The glass fillet is an
+    // estimate in physical units, editable independently of touch mapping.
+    static let defaultCornerMM: CGFloat = 4
     let widthMM, heightMM: CGFloat
     let displayWidthMM, displayHeightMM: CGFloat
     let scaleX, scaleY: CGFloat
@@ -93,6 +96,10 @@ struct PadGeometry: Equatable {
         let height = (20...500).contains(heightMM) ? heightMM : self.heightMM
         let measured = calibratedScale(displayWidthMM)
         return CGSize(width: width * (measured ?? scaleX), height: height * (measured ?? scaleY))
+    }
+
+    func cornerRadius(mm: CGFloat = 0, displayWidthMM: CGFloat = 0) -> CGFloat {
+        offset(pointsForMM: (1...20).contains(mm) ? mm : Self.defaultCornerMM, displayWidthMM: displayWidthMM)
     }
 
     func offset(pointsForMM mm: CGFloat, displayWidthMM: CGFloat = 0) -> CGFloat {
