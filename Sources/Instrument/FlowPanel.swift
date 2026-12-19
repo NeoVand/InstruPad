@@ -9,7 +9,7 @@ struct FlowTrace {
         let strength: Double
         let drum: Drum?
 
-        var label: String { drum?.title ?? noteName(Int(pitch.rounded())) }
+        func label(in map: Keymap) -> String { drum?.title ?? map.noteName(Int(pitch.rounded())) }
 
         var tint: Color {
             switch part {
@@ -278,14 +278,14 @@ private struct FlowScore: View {
             let duet = recent.last { $0.part != nil }
             VStack(spacing: 4) {
                 HStack(spacing: 10) {
-                    legend("You", .moss, recent.last { $0.part == nil }?.label)
+                    legend("You", .moss, recent.last { $0.part == nil }?.label(in: s.keymap))
                     legend(s.flow.shapesReply ? s.flow.response.rawValue : "Duet",
                            duet?.tint ?? voice.light, duetLabel(duet, recent), drum: duet?.drum != nil)
                     Spacer(minLength: 0)
                     if s.flow.latch && s.flow.enabled {
                         Text(latched ? "Latched" : "Armed").foregroundStyle(Color.moss)
                         if latched && !voice.isRhythm && !meter.latchedChord.isEmpty {
-                            Text(meter.latchedChord.map { pitchNames[$0 % 12] }.joined(separator: " "))
+                            Text(meter.latchedChord.map(s.keymap.pitchName).joined(separator: " "))
                                 .foregroundStyle(voice.light).lineLimit(1).minimumScaleFactor(0.8)
                         }
                     } else if follow && meter.running {
@@ -433,7 +433,7 @@ private struct FlowScore: View {
     }
 
     private func duetLabel(_ last: FlowTrace.Mark?, _ marks: [FlowTrace.Mark]) -> String? {
-        guard let last, last.drum != nil else { return last?.label }
+        guard let last, last.drum != nil else { return last?.label(in: s.keymap) }
         // Simultaneous kick and hat strokes arrive in the same batch.
         return marks.compactMap { $0.time == last.time ? $0.drum?.title : nil }.joined(separator: " · ")
     }

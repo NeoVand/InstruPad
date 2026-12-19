@@ -132,7 +132,7 @@ struct SongPage: View {
         if failed { return "Couldn’t open the song. Try again." }
         if s.volume == 0 { return "Master is down. Raise it to hear the song." }
         if s.loop.followsClock { return "After opening, start playback from your MIDI clock." }
-        return backing ? "After opening, press P then Return. ⌥G toggles the pad guide."
+        return backing ? "After opening, press Return then P. ⌥G toggles the pad guide."
                        : "Choose Backing to mute the lead. Open a copy to play along."
     }
 }

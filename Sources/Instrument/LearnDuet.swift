@@ -146,13 +146,13 @@ struct LearnDuet: View {
                 let active = s.lessonAudio.cue == i + (lead ? 0 : lanes.count)
                 Group {
                     if lead {
-                        PhraseKey(lane: $lanes[i], pitch: notes[i], index: i)
+                        PhraseKey(lane: $lanes[i], pitch: s.keymap.noteName(notes[i]), index: i)
                     } else {
-                        Text(noteName(notes[i])).monospacedDigit()
+                        Text(s.keymap.noteName(notes[i])).monospacedDigit()
                             .foregroundStyle(tint)
                             .frame(width: 37, height: 25)
                             .background(Color(hex: 0x332925), in: Capsule())
-                            .accessibilityLabel("Reply note \(i + 1), \(noteName(notes[i]))")
+                            .accessibilityLabel("Reply note \(i + 1), \(s.keymap.noteName(notes[i]))")
                     }
                 }
                 .shadow(color: tint.opacity(active ? 0.85 : 0), radius: 6)
@@ -186,7 +186,7 @@ struct LearnDuet: View {
 
 private struct PhraseKey: View {
     @Binding var lane: Int
-    let pitch: Int
+    let pitch: String
     let index: Int
     @State private var origin: Int?
     @State private var dragged = false
@@ -211,9 +211,9 @@ private struct PhraseKey: View {
                     origin = nil
                     dragged = false
                 })
-            .help("\(noteName(pitch))   ·   Drag up or down to change the key")
+            .help("\(pitch)   ·   Drag up or down to change the key")
             .accessibilityLabel("Your note \(index + 1)")
-            .accessibilityValue("\(Keymap.keys[lane]), \(noteName(pitch))")
+            .accessibilityValue("\(Keymap.keys[lane]), \(pitch)")
             .accessibilityAdjustableAction { move(lane + ($0 == .increment ? 1 : -1)) }
     }
 

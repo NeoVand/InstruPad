@@ -326,7 +326,7 @@ private struct LessonDiagram: View {
     }
 
     private var keys: some View {
-        let notes = s.keymap.chord(chord).map(noteName).joined(separator: "    ")
+        let notes = s.keymap.chord(chord).map(s.keymap.noteName).joined(separator: "    ")
         return VStack(spacing: 13) {
             HStack(spacing: 8) {
                 ForEach(0..<7) { i in
@@ -434,7 +434,7 @@ private struct LessonDiagram: View {
                         .frame(height: 6).offset(y: (0.5 - ratio) * 38)
                 }
             }.frame(height: 46).accessibilityElement(children: .ignore)
-                .accessibilityLabel(sequence.map { noteName(Int($0)) }.joined(separator: " "))
+                .accessibilityLabel(sequence.map { s.keymap.noteName(Int($0)) }.joined(separator: " "))
             HStack(spacing: 6) {
                 ForEach([ArpPattern.up, .down, .bounce, .random], id: \.self) { option in
                     Button { pattern = option } label: {

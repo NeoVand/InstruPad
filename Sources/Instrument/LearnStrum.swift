@@ -94,11 +94,11 @@ struct LearnStrum: View {
                             Capsule().fill(LinearGradient(colors: [tint.opacity(0.12), tint, tint.opacity(0.15)],
                                                            startPoint: .top, endPoint: .bottom))
                                 .frame(width: on ? 2.8 : full ? 1.4 : 0.8, height: 35)
-                            Text(noteName(pitch)).fontWeight(.semibold)
+                            Text(map.noteName(pitch)).fontWeight(.semibold)
                         }
                         .frame(maxWidth: .infinity).foregroundStyle(tint)
                         .background(tint.opacity(on ? 0.18 : full ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 7))
-                        .accessibilityLabel(noteName(pitch) + (full ? ", ringing" : ", passing"))
+                        .accessibilityLabel(map.noteName(pitch) + (full ? ", ringing" : ", passing"))
                     }
                 }
                 Canvas { ctx, size in

@@ -50,7 +50,7 @@ struct LearnTouch: View {
                         ForEach(0..<map.count, id: \.self) { i in
                             VStack {
                                 Spacer()
-                                Text(noteName(map.pitch(i)))
+                                Text(map.noteName(map.pitch(i)))
                                     .fontWeight(.semibold).foregroundStyle(i == lane ? tint : Color.pearl)
                             }.padding(.bottom, 5).frame(maxWidth: .infinity)
                                 .background(tint.opacity(i == lane ? 0.21 : 0.045), in: RoundedRectangle(cornerRadius: 6))
@@ -83,7 +83,7 @@ struct LearnTouch: View {
                 })
             }
             .frame(height: 65).accessibilityElement(children: .ignore)
-            .accessibilityLabel("Starting pitch").accessibilityValue(noteName(map.pitch(map.index(position))))
+            .accessibilityLabel("Starting pitch").accessibilityValue(map.noteName(map.pitch(map.index(position))))
             .accessibilityAdjustableAction {
                 s.lessonAudio.stop()
                 position = unit(position + ($0 == .increment ? 1 : -1) / Double(map.count))
