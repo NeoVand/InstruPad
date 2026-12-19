@@ -151,6 +151,9 @@ enum InputID: Hashable {
     var touchInputs: [Double] { hits.values.compactMap { $0.touch?.input } }
     let midi = MPE()
     let midiClock = MIDIClock()
+    // Looper sends its corrected transport synchronously from follow().
+    // Only an explicit Start, Continue or Song Position resets the players.
+    @ObservationIgnored private var clockSeek = false
     let loop: Looper
     var splitOctaves = false {
         didSet { if oldValue != splitOctaves { configure() } }
@@ -255,15 +258,24 @@ enum InputID: Hashable {
             discovery = saved
         }
         player.onFrame = { [weak self] in self?.mirror($0, $1) }
-        loop.onTransport = { [weak player, weak midiClock] clock in
-            player?.transportChanged(clock)
-            midiClock?.changed(clock)
+        loop.onTransport = { [weak self] clock in
+            guard let self else { return }
+            self.player.transportChanged(clock, following: self.loop.followsClock, seek: self.clockSeek)
+            self.midiClock.changed(clock)
         }
-        midiClock.onFollow = { [weak loop] enabled in loop?.followsClock = enabled }
+        midiClock.onFollow = { [weak self] enabled in
+            guard let self else { return }
+            // Switching routes while idle has no Looper start/stop callback.
+            let stopping = enabled && self.loop.playing
+            self.loop.followsClock = enabled
+            if !stopping { self.player.transportChanged(self.loop.transport, following: enabled) }
+        }
         midiClock.onBeat = { [weak self] beat in
             guard let self else { return }
             let prior = self.loop.bpm
+            self.clockSeek = beat.seek
             self.loop.follow(beat)
+            self.clockSeek = false
             if self.loop.bpm != prior { self.apply() }
         }
         midiClock.onStop = { [weak self] in
@@ -525,7 +537,7 @@ enum InputID: Hashable {
         if latchedTempo != nil && bpm == loop.bpm {
             // A learned tempo may be just one step from the dial. In that
             // case Looper's usual change observer won't send an update.
-            player.transportChanged(loop.transport, setTempo: true)
+            player.transportChanged(loop.transport, following: loop.followsClock, setTempo: true)
         }
         loop.bpm = bpm
         apply()

@@ -344,6 +344,9 @@ final class HandPipeline: @unchecked Sendable {
     private var arpClock: DispatchSourceTimer?
     private var arpDeadline = 0.0
     private var keys: [Hit] = []
+    // The local instrument can free-run with no anchor. An idle MIDI
+    // follower must keep sensing every contact but wait to generate notes.
+    private var waitingForClock = false
     private var transport: FlowTransport {
         get { engine.transport }
         set { engine.transport = newValue }
@@ -485,9 +488,17 @@ final class HandPipeline: @unchecked Sendable {
 
     // Stop/tempo notifications can originate inside the main thread's
     // recording callback. Publish to a later drain, never re-enter it.
-    func transportChanged(_ snapshot: FlowTransport, setTempo: Bool = false) {
+    func transportChanged(_ snapshot: FlowTransport, following: Bool, seek: Bool = false, setTempo: Bool = false) {
         q.async {
             self.transport = snapshot
+            self.waitingForClock = following && snapshot.anchor == nil
+            if seek || self.waitingForClock {
+                // Old gate deadlines and step counters belong to the old
+                // timeline. Keep the hand and keys intact for the re-entry.
+                self.stopArp()
+                self.stopDuet()
+            }
+            guard !self.waitingForClock else { return }
             if self.arp.settings.enabled { self.refreshArp(at: self.now) }
             if self.duet.settings.enabled { self.refreshDuet(self.duet.settings, setTempo: setTempo) }
         }
@@ -533,8 +544,11 @@ final class HandPipeline: @unchecked Sendable {
     }
 
     private func refreshArp(at stamp: Double, settings: ArpSettings? = nil) {
+        // Permit routing and sound edits between Stop and Continue without
+        // arming a gate from a resting pad frame or a new keyboard chord.
+        guard !waitingForClock || settings != nil else { return }
         let mode = settings ?? arp.settings
-        let input = mode.capturesPad ? keys + Array(engine.active.values) : keys
+        let input = waitingForClock ? [] : (mode.capturesPad ? keys + Array(engine.active.values) : keys)
         let events = arp.update(mode, transport: transport, sources: input, layers: engine.config.layers,
                                 at: stamp, serial: &engine.serial)
         publish(events, at: stamp, isArp: true)
@@ -584,6 +598,7 @@ final class HandPipeline: @unchecked Sendable {
     /// live, unsequenced notes or the separate MPE connection.
     func clockStopped() {
         q.sync {
+            guard !waitingForClock else { return }
             stopArp()
             stopDuet()
         }
@@ -607,6 +622,7 @@ final class HandPipeline: @unchecked Sendable {
     }
 
     private func listen(at stamp: Double, repeating: Bool = false) {
+        guard !waitingForClock else { return }
         let events = duet.listen(Array(engine.active.values) + keys, at: stamp, repeatAttack: repeating)
         publish(events, at: stamp, meter: duet.meter(at: stamp))
         scheduleDuet()
