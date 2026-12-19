@@ -53,7 +53,7 @@ enum Lesson: String, CaseIterable {
         case .sound: return "Make a sound your own"
         case .shape: return "Make a held note breathe"
         case .arp: return "Turn a chord into a pattern"
-        case .duet: return "Give the music a pulse"
+        case .duet: return "Trade phrases with Duet"
         case .loop: return "Record an answering phrase"
         case .discover: return "Teach Discover your taste"
         case .midi: return "Play another instrument"
@@ -102,8 +102,8 @@ enum Lesson: String, CaseIterable {
             ]
         case .duet:
             return [
-                ("8", "Turn Duet on. Try Orbit with Answer. Change Free to Mirror, tap H J K L, then lift and listen."),
-                ("0   9", "Cycle partners with 0 and styles with 9. Try Drums with Sway for a lilting triplet rhythm."),
+                ("8", "Turn Duet on. Choose Orbit, Answer and Mirror. Enable After lift and set Fill to 85%."),
+                ("H J K L", "Tap four keys, then lift. Mirror turns your tune upside down. Switch to Echo to follow its shape."),
                 ("Latch", "Use the key below Esc to keep the beat through pauses. Tap 1–7 to steer the harmony. Press 8 to stop."),
             ]
         case .loop:
@@ -239,7 +239,6 @@ private struct LessonDiagram: View {
     let lesson: Lesson
     @State private var position = 0.34
     @State private var chord = 0
-    @State private var partner = FlowVoice.drums
     @State private var mode = LayerBlend.morph
     @State private var pattern = ArpPattern.bounce
     @State private var patch = SynthEngine.prism.recipes[0]
@@ -256,7 +255,7 @@ private struct LessonDiagram: View {
             case .sound: dials
             case .shape: filter
             case .arp: arp
-            case .duet: duet
+            case .duet: LearnDuet(map: s.keymap)
             case .loop: loop
             case .discover: discovery
             case .midi: midi
@@ -420,25 +419,10 @@ private struct LessonDiagram: View {
         }
     }
 
-    private var duet: some View {
-        VStack(spacing: 13) {
-            HStack {
-                ForEach(FlowVoice.allCases, id: \.self) { voice in
-                    Button { partner = voice } label: {
-                        Image(systemName: voice.symbol).font(.system(size: 17))
-                            .frame(maxWidth: .infinity, minHeight: 36)
-                    }.buttonStyle(HardwareKey(lit: partner == voice)).help(voice.rawValue)
-                        .accessibilityLabel(voice.rawValue)
-                }
-            }
-            Text(partner.rawValue + "   ·   " + partner.hint).lineLimit(1).minimumScaleFactor(0.8)
-        }
-    }
-
     private var loop: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text("Two bars  ·  \(s.loop.bpm) BPM")
+                Text("Two bars  ·  \(s.performanceTempo) BPM")
                 Spacer()
                 Text(s.loop.count == 1 ? "1 take" : "\(s.loop.count) takes").foregroundStyle(Color.muted)
             }
