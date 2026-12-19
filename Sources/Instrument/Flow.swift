@@ -680,6 +680,7 @@ struct FlowEngine {
             settings.bass && lifted == nil && !chordSounding && style != .answer && lead >= 40
             && bar != bassAt && (first || (downbeat && slot <= Int(division) && gap > 0.03))
             && (fill >= 0.20 || (bar.isMultiple(of: 2) && fill >= 0.07))
+        let phrasing = settings.voice.accompaniment(at: beat)
         if !bassDue && planned == nil {
             guard !first, gap > 0.21 + 0.24 * busy, time - lastMove > 0.11,
                 !rhythm.reserved(beat)
@@ -691,7 +692,8 @@ struct FlowEngine {
             // but only extra melody fingers should thin out the rhythm.
             let extraFingers = max(0, held.count - (chordSounding ? chord.count : 0) - 1)
             let reduction = 0.10 * Double(extraFingers) + busy * unit(1.3 - gap) * 0.38
-            guard density >= threshold + reduction else { return events }
+            let space = answering || style == .answer ? 0.0 : phrasing.space
+            guard density >= max(0.12, threshold + reduction + space) else { return events }
         }
         music.harmonize(map, beat: beat, held: settings.latch ? [lead] : held, chord: chord)
         let part: FlowPart
@@ -716,7 +718,8 @@ struct FlowEngine {
                     bass: voices.first(where: { $0.hit.flowPart == .bass }).map { Int($0.hit.pitch) },
                     position: height, style: style,
                     beat: beat, answering: answering,
-                    final: answering && (responses + 1 >= replyLimit || remaining <= 0.40 + 1 / division))
+                    final: answering && (responses + 1 >= replyLimit || remaining <= 0.40 + 1 / division),
+                    registerOffset: answering || style == .answer ? 0 : phrasing.register)
             else { return events }
             part = answering ? .reply : .line
             pitch = pick

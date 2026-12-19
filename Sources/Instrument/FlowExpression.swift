@@ -41,6 +41,37 @@ struct FlowDynamics {
 extension FlowVoice {
     var harmonizes: Bool { self == .tines || self == .chamber || self == .rotor }
 
+    /// Each player leans toward a different part of the bar and register.
+    /// Space is an offset to the Fill threshold, not an extra trigger.
+    /// Register moves a target only. The voicer still tests every pitch
+    /// against the scale, held fingers, chord and sounding voices.
+    func accompaniment(at beat: Double) -> (space: Double, register: Int) {
+        let eighth = max(0, Int((beat * 2).rounded(.down))) % 8
+        let strong = eighth.isMultiple(of: 2)
+        let backbeat = eighth == 2 || eighth == 6
+        switch self {
+        case .chamber:
+            // Let the long bows open around the middle of the measure.
+            return (strong ? -0.06 : 0.40, [9, 7, 4, 2, 1, 3, 5, 8][eighth])
+        case .string:
+            return (strong ? 0.04 : 0.18, [2, 4, 5, 3, 0, -3, 2, 6][eighth])
+        case .rotor:
+            return (backbeat ? -0.22 : (strong ? 0.22 : 0.14), backbeat ? 7 : 1)
+        case .tines:
+            return (strong ? 0.08 : -0.09, [4, 9, 3, -2, -1, 6, 2, 9][eighth])
+        case .crystal:
+            return (strong ? 0.22 : -0.08, [12, 16, 9, 4, 5, 12, 9, 15][eighth])
+        case .wood:
+            let accent = eighth == 0 || eighth == 3 || eighth == 6
+            return (accent ? -0.16 : 0.09, accent ? -4 : 6)
+        case .ember:
+            return (strong ? 0.21 : -0.18, [0, 7, -4, -7, 0, 8, -5, 12][eighth])
+        case .orbit:
+            return (eighth == 3 || eighth == 7 ? -0.17 : 0.07, [12, 5, 9, 0, 7, 0, 12, 5][eighth])
+        default: return (0, 0)
+        }
+    }
+
     func duration(_ gate: Double, bass: Bool) -> Double {
         switch self {
         case .ember: return min(gate, bass ? 1.95 : 0.48)

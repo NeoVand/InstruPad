@@ -154,7 +154,7 @@ struct FlowHarmony {
 
     mutating func pick(
         map: Keymap, lead: Int, held: [Int], ringing: [Int], bass: Int?, position: Double, style: FlowStyle,
-        beat: Double, answering: Bool, final: Bool
+        beat: Double, answering: Bool, final: Bool, registerOffset: Int = 0
     ) -> Int? {
         guard !harmony.isEmpty else { return nil }
         let solo = answering && style == .answer
@@ -169,7 +169,7 @@ struct FlowHarmony {
         let target =
             solo
             ? min(79, max(53, start + (final ? -2 : direction * 2)))
-            : register(beat: beat, style: style, position: position)
+            : register(beat: beat, style: style, position: position) + registerOffset
         // A held chord can occupy every safe pitch below the melody.
         // In that case allow a quiet upper chord tone, up to one octave
         // above the top of the hand, without relaxing collision checks.
