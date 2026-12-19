@@ -16,7 +16,9 @@ InstruPad is a native macOS instrument for an Apple trackpad and the Mac typing 
 
 **Save the performance, including the touch.** Press **⌘S** to keep a playable .instrupad file with your takes, synth settings, recorded expression and mix. Open it with **⌘O**. Try a new sound while paused, restore a take with **⇧⌘Z**, or share the mix as a stereo WAV with **⌘E**. [Recording guide](Docs/Guide.md#save-and-reopen-a-performance)
 
-**Trade phrases with Duet.** Choose **Orbit → Answer → Mirror** and leave a gap after four rising notes. Orbit answers with a falling line shaped by your rhythm and touch. [Watch Second Tide · 20 seconds](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/SecondTide.mp4) · [Download the three editable takes](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Examples/SecondTide.zip) · [Play the answering part yourself](Docs/Guide.md#play-with-duet)
+**Trade phrases with Duet.** Press **?**, choose **Duet** and drag the four mint keys to draw your melody. Click **Listen** to hear the reply. In the instrument, choose **Orbit → Answer → Mirror** and leave a gap after four rising notes. Orbit answers with a falling line shaped by your rhythm and touch.
+
+[Compare Mirror and Echo · 6 seconds](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Audio/duet-lesson.m4a) · [Watch Second Tide · 20 seconds](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/SecondTide.mp4) · [Download the three editable takes](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Examples/SecondTide.zip) · [Play the answering part yourself](Docs/Guide.md#play-with-duet)
 
 [**Watch Low Sun with sound · 44 seconds**](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Video/LowSun.mp4) · [Listen in stereo](Docs/Audio/LowSun.m4a) · [Follow the score](Tests/InstrumentTests/SynthReelTests.swift)
 
@@ -27,7 +29,8 @@ The build from **main** has 39 new layered instruments and 57 editable voices. T
 1. Pick **Beach Bum** under **Electric keys**. Play a note gently and lean in to hear the second and third layers.
 2. Press **⌥1**, **⌥2** or **⌥3** for a layer’s controls. Try **Filter** and **LFO**, or open **Full edit** to audition a variation against the sound you started with. Save the mix with **Save as…** in the top sound menu.
 3. Turn on **Arp** with **⌥A** and hold a chord on **1–7**. Keep the melody free on the pad. Open the arrow beside Arp to try Touch, Hold, triplets and different note orders.
-4. Choose the **graduation cap** or press **?** for illustrated lessons. See [trackpad capabilities](Docs/TrackpadResearch.md) for the differences between input modes.
+4. Tap a steady tempo with Duet following, then press the grave key above Tab. **Latch** keeps Duet, Arp, synced motion and effects together through pauses. On an empty loop press **R**, then play to set the first downbeat.
+5. Choose the **graduation cap** or press **?** for illustrated lessons. See [trackpad capabilities](Docs/TrackpadResearch.md) for the differences between input modes.
 
 ## The Last Light
 

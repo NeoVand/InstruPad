@@ -97,6 +97,14 @@ final class LessonAudioTests: XCTestCase {
         var settings = Scene.silk.parameters(bpm: 96, volume: 0.74)
         settings.chords = 0
         settings.duet = 0
+        let echo = DuetLessonPhrase(map: phrase.map, response: .echo).score()
+        let second = echo.map { event in
+            var next = event
+            next.beat += 5
+            return next
+        }
+        let comparison = URL(fileURLWithPath: ".build/Learn-Compare.wav")
+        try Bounce.write(phrase.score() + second, beats: 10, bpm: 96, parameters: settings, to: comparison)
         for voice in [nil] + FlowVoice.allCases.map(Optional.some) {
             let name = voice?.rawValue ?? "Question"
             let url = URL(fileURLWithPath: ".build/Learn-\(name).wav")

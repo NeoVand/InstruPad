@@ -61,6 +61,10 @@ The [score and film generator](../Tests/InstrumentTests/DuetFilmTests.swift) use
 
 **Latch** keeps the accompaniment going through gaps. Tap **the grave key** (above Tab on a US keyboard), play a note and lift. A running groove keeps its pulse. A new groove starts at the tempo dial. If a loop is playing, it sets the beat. Tap **1–7** to leave a chord sounding in the accompaniment until you choose another. Passing notes stay free to play over it. Follow and After lift resume when you turn Latch off. **8** turns off the partner. **Esc** silences everything.
 
+[![In the Duet lesson, four rising mint keys are answered by four falling copper notes.](Images/duet-lesson.jpg)](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Audio/duet-lesson.m4a)
+
+[Listen to Mirror and Echo side by side](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Audio/duet-lesson.m4a). Silk plays the same four notes twice. Orbit answers downward the first time and upward the second. Drag **K** below **J** to hear what happens when the middle of the phrase dips.
+
 **Keep a groove you just found.** Turn **Follow** on. Play a few steady beats, then press the grave key to latch. The arpeggiator and **Sync** motion now share Duet’s exact beat. Echo and the layers’ tempo-synced LFOs follow its speed. On an empty loop, arm with **R** and start a take with a note or **P**. The first bar begins on that attack, using the nearest whole BPM. A latched chord carries into the recording even with both hands up. Existing recordings, redo history and incoming MIDI clock keep their own tempo. Turning the dial while latched overrides the learned speed.
 
 Choose **Stillwater** for a soft upright piano. Press **8** or click **Duet** above the loop controls. Try D major pentatonic in Guided mode. Tap **H J K** on three evenly spaced beats. Hold **K** for two beats, then lift and leave a gap. Repeat the phrase, ending on **L**. On the trackpad, press **Return** and start near the middle. Move right to go higher or left to go lower.
