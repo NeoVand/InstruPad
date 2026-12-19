@@ -8,11 +8,11 @@
 using namespace rs;
 
 namespace {
-enum class Action { On, Move, Level, Off, Panic, Set, Color, Shape, Grid };
+enum class Action { On, Move, Level, Off, Ring, Panic, Set, Color, Shape, Grid };
 struct Command {
     Action action;
     int id = 0, patch = 0;
-    float velocity = 0;
+    float velocity = 0; // Strike strength for On, damper opening for Ring.
     Expression e{};
     RSControls settings{};
     RSColor color{};
@@ -190,6 +190,10 @@ struct RSynth {
     void command(const Command &c) {
         switch (c.action) {
         case Action::On: {
+            // Only this finger's strings share a damper. Other layers,
+            // other hands and the replay of the same passage stay separate.
+            for (auto& v : voices)
+                if (v.active && v.id == c.id && v.ringMix >= 0) v.crossing(c.e.midi);
             bool patchChange = false;
             if (auto *v = find(c.id)) {
                 patchChange = v->patch != c.patch;
@@ -236,6 +240,9 @@ struct RSynth {
             break;
         case Action::Off:
             if (auto *v = find(c.id)) v->held = false;
+            break;
+        case Action::Ring:
+            if (auto *v = find(c.id)) v->ring(c.velocity);
             break;
         case Action::Panic:
             for (auto &v : voices) v.active = false;
@@ -384,6 +391,9 @@ void rsLevel(RSynth *s, int32_t id, float gain, float pan) {
 }
 void rsOff(RSynth *s, int32_t id) {
     if (s) s->queue.push({Action::Off, id});
+}
+void rsRing(RSynth *s, int32_t id, float openness) {
+    if (s) s->queue.push({Action::Ring, id, 0, clamp(openness)});
 }
 void rsPanic(RSynth *s) {
     if (s) s->queue.push({Action::Panic});

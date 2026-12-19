@@ -93,6 +93,31 @@ struct Voice {
     float strokeGain = 1;
     bool expressiveHold = false;
     float contactNoise = 0, noiseFollow = 0;
+    float ringMix = -1; // Negative for ordinary releases and patch switches.
+    int crossings = 0;
+
+    void ring(float openness) {
+        // Detach now so subsequent bends, pressure and lift affect only
+        // the newly struck string, even on the same audio boundary.
+        held = false;
+        ringMix = openness * std::sqrt(openness);
+    }
+
+    void crossing(float pitch) {
+        // Returning through the same string stops its previous vibration.
+        // Keep at most seven open pitches behind a continuous sweep, then
+        // damp the oldest smoothly before the shared voice pool fills.
+        if (!restruck && (++crossings >= 8 || std::abs(target.midi - pitch) < .5f))
+            restruck = true;
+    }
+
+    float stringTail(float natural, float knob) const {
+        if (restruck) return .010f;
+        // Preserve the shorter resonance of e.g. a reed or a muted bass.
+        // Silk spans 350–600 ms at full opening, even at maximum Release.
+        const float open = (.35f + .25f * knob) * (.5f + .5f * clamp(natural / .182f));
+        return lerp(.035f, open, ringMix);
+    }
 
     float noise() {
         uint32_t n = noiseState;
@@ -343,7 +368,8 @@ struct Voice {
             const float pan = .125f * (current.pan + 1);
             const float level = trim * current.gain * .99f;
             const Stereo aim{level * sin(.25f - pan), level * sin(pan)};
-            const float loss = held ? 1 : decay(stealing ? .00085f : .017f, rate);
+            const float tail = ringMix >= 0 ? stringTail(0, controls.release) : .017f;
+            const float loss = held ? 1 : decay(stealing ? .00085f : tail, rate);
             Stereo delta{(aim.l - amp.l) / count, (aim.r - amp.r) / count};
             peak *= .98f;
             for (int i = 0; i < count; ++i) {
@@ -361,6 +387,10 @@ struct Voice {
         }
         const Patch &p = isEditable(patch) ? editable[patch-25] : patches[patch];
         color.follow(follow, held);
+        // Remove bow pressure once the finger has gone past. The string
+        // modes keep their original phase and evolve freely underneath.
+        if (ringMix >= 0 && color.c.aftertouch > 0)
+            color.c.aftertouch *= std::exp(-seconds / .065f);
         const RSColor& c = color.c;
         const bool layered = layers.prepare(c, patch, transient, held, seconds, count);
         const bool ensemble = section.sounding() && section.prepare(held, rate, count, bank);
@@ -513,6 +543,8 @@ struct Voice {
             float floor = std::min(cutoff, 2.5f * hz);
             cutoff = std::max(floor, cutoff * std::exp2(art.tone * (1.12f - .35f * art.tone)));
         }
+        // A departing string loses its high harmonics before its body.
+        if (ringMix >= 0) cutoff *= .46f + .54f * release;
         // Tone, pressure, speed and the LFO all open the same filter.
         // Give their combined sweep a smooth shoulder instead of parking
         // the filter near Nyquist for most of a bright moving note.
@@ -566,6 +598,7 @@ struct Voice {
         // even when the lead has a very long release.
         if (part == RSChord) tailTime = std::min(tailTime, .17f);
         if (restruck) tailTime = std::min(tailTime, patch == 17 || patch == 18 ? .069f : .014f);
+        if (ringMix >= 0) tailTime = stringTail(p.tail, controls.release);
         float releaseBy = held ? 1 : decay(stealing ? .00085f : tailTime, rate);
         // On an extremely short tap the note-on and note-off may arrive
         // together. Give the attack at least 15 ms before freezing its level.

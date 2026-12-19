@@ -124,6 +124,9 @@ void rsColor(RSynth *s, int32_t id, RSColor color);
 void rsMotionSpectrum(RSColor color, float *outEight);
 void rsLevel(RSynth *s, int32_t id, float gain, float pan);
 void rsOff(RSynth *s, int32_t id);
+// Lift from one string while crossing to the next. Openness runs from
+// damped (0) to freely ringing (1). The next note may reuse id immediately.
+void rsRing(RSynth *s, int32_t id, float openness);
 void rsPanic(RSynth *s);
 void rsSet(RSynth *s, RSControls controls);
 // Queue an absolute beat position. Advances at RSControls.bpm until
