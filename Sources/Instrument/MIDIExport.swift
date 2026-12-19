@@ -35,8 +35,21 @@ struct MIDIPlan {
 
     var melodic: Bool { parts.contains { $0.role != .drums } }
     var drums: Bool { parts.contains { $0.role == .drums } }
+    var roles: [MIDITracks.Role] {
+        MIDITracks.Role.allCases.filter { role in parts.contains { $0.role == role } }
+    }
+
+    /// A recording can contain touch, number keys and Duet on one pass.
+    /// Let the musician take just the lead to another instrument, without
+    /// mutating the recorded mix or losing a single expression sample.
+    func selecting(_ roles: Set<MIDITracks.Role>) -> MIDIPlan {
+        guard !self.roles.allSatisfy(roles.contains) else { return self }
+        return MIDIPlan(bpm: bpm, beats: beats, notes: notes.filter { roles.contains(.init($0.hit)) },
+                        parts: parts.filter { roles.contains($0.role) })
+    }
 
     func data(_ format: MIDIFormat, route: MPERoute) throws -> Data {
+        guard !parts.isEmpty else { throw MIDIExport.Failure.empty }
         let tracks: [SMFTrack]
         switch format {
         case .tracks:

@@ -38,9 +38,9 @@ extension Studio {
                 view.frame = NSRect(origin: .zero, size: size)
                 panel.accessoryView = view
                 guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return }
-                let mode = choice.format, route = choice.route
+                let mode = choice.format, route = choice.route, selected = choice.included(in: plan)
                 try await Task.detached(priority: .userInitiated) {
-                    try plan.data(mode, route: route).write(to: url, options: .atomic)
+                    try plan.selecting(selected).data(mode, route: route).write(to: url, options: .atomic)
                 }.value
             } catch {
                 notice = error.localizedDescription
@@ -53,7 +53,24 @@ extension Studio {
     var format = MIDIFormat.tracks
     var route: MPERoute
 
+    private var excluded = Set<MIDITracks.Role>()
+
     init(route: MPERoute) { self.route = route }
+
+    func included(in plan: MIDIPlan) -> Set<MIDITracks.Role> {
+        Set(plan.roles).subtracting(excluded).filter { format != .mpe || $0 != .drums }
+    }
+
+    func toggle(_ role: MIDITracks.Role, in plan: MIDIPlan) {
+        guard plan.roles.contains(role), format != .mpe || role != .drums else { return }
+        let current = included(in: plan)
+        if current.contains(role) {
+            if current.count > 1 { excluded.insert(role) }
+        } else {
+            excluded.remove(role)
+        }
+    }
+
     func filename(_ name: String) -> String { name + " – " + format.rawValue + ".mid" }
 }
 
@@ -65,16 +82,44 @@ struct MIDIExportPanel: View {
     private var expressive: Bool { selection.format == .mpe }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        let included = selection.included(in: plan)
+        let pitched = included.contains { $0 != .drums }
+        VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 5) {
                 option(.tracks, symbol: "music.note.list")
-                option(.mpe, symbol: "waveform.path")
+                option(.mpe, symbol: "waveform.path").disabled(!pitched)
                 Spacer(minLength: 0)
                 Text("\(plan.beats / 4) " + (plan.beats == 4 ? "bar" : "bars") + "  ·  \(plan.bpm) BPM")
                     .foregroundStyle(Color.muted).monospacedDigit()
             }
-            MIDIChart(plan: plan, expressive: expressive, route: selection.route)
+            MIDIChart(plan: plan, expressive: expressive, route: selection.route, included: included)
                 .frame(height: 61).background(Color.ink.opacity(0.63), in: RoundedRectangle(cornerRadius: 9))
+            if plan.roles.count > 1 {
+                HStack(spacing: 4) {
+                    ForEach(plan.roles, id: \.self) { role in
+                        let on = included.contains(role)
+                        let disabled = expressive && role == .drums
+                        let last = on && included.count == 1
+                        Button { selection.toggle(role, in: plan) } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                    .font(.system(size: 11, weight: .medium))
+                                Text(role.rawValue).fontWeight(.semibold)
+                            }
+                            .font(.system(size: 12, design: .rounded))
+                            .foregroundStyle(on ? role.tint : Color.muted)
+                            .frame(maxWidth: .infinity, minHeight: 24)
+                            .background(on ? role.tint.opacity(0.10) : .clear, in: Capsule())
+                            .contentShape(Capsule())
+                        }.buttonStyle(RoleToggleStyle()).disabled(last || disabled)
+                            .opacity(disabled ? 0.5 : 1)
+                            .accessibilityLabel("Include \(role.rawValue)")
+                            .accessibilityValue(on ? "On" : "Off")
+                            .help(disabled ? "Choose Tracks to include drums" :
+                                      last ? "Include another part before removing this one" : "Include this part in the file")
+                    }
+                }
+            }
             if expressive {
                 HStack(spacing: 6) {
                     Text("Send to CC74").foregroundStyle(Color.muted)
@@ -98,14 +143,14 @@ struct MIDIExportPanel: View {
                     .foregroundStyle(Color.muted)
             } else {
                 HStack {
-                    let count = plan.parts.count
+                    let count = plan.parts.filter { included.contains($0.role) }.count
                     Text("\(count) " + (count == 1 ? "editable track" : "editable tracks"))
                         .foregroundStyle(Color.moss).fontWeight(.semibold)
                     Spacer()
-                    if plan.drums { Text("Drums on channel 10").foregroundStyle(Color.muted) }
+                    if included.contains(.drums) { Text("Drums on channel 10").foregroundStyle(Color.muted) }
                 }.frame(height: 24)
-                Text(!plan.melodic ? "Include a pitched take to use MPE."
-                     : "Separate notes by take and part. Choose sounds in your DAW.")
+                Text(!pitched ? "Include a pitched part to use MPE."
+                     : "Notes by take and part. Choose sounds in your music app.")
                     .foregroundStyle(Color.muted)
             }
         }
@@ -125,17 +170,20 @@ struct MIDIExportPanel: View {
         }
         .buttonStyle(HardwareKey(lit: selected))
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .disabled(format == .mpe && !plan.melodic)
     }
 }
 
-private struct MIDIChart: View {
-    let plan: MIDIPlan
-    let expressive: Bool
-    let route: MPERoute
+/// The last selected part stays lit: it still goes into the file even
+/// though the button cannot remove it and produce an empty export.
+private struct RoleToggleStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.72 : 1)
+    }
+}
 
-    private func tint(_ role: MIDITracks.Role) -> Color {
-        switch role {
+private extension MIDITracks.Role {
+    var tint: Color {
+        switch self {
         case .melody: return .moss
         case .chords: return .skyBlue
         case .arp: return .sunlight
@@ -143,6 +191,13 @@ private struct MIDIChart: View {
         case .drums: return .apricot
         }
     }
+}
+
+private struct MIDIChart: View {
+    let plan: MIDIPlan
+    let expressive: Bool
+    let route: MPERoute
+    let included: Set<MIDITracks.Role>
 
     var body: some View {
         Canvas { context, size in
@@ -153,7 +208,7 @@ private struct MIDIChart: View {
                              with: .color(.muted.opacity(0.24)))
             }
             if expressive {
-                let notes = plan.notes.filter { $0.hit.flowPart != .rhythm }
+                let notes = plan.notes.filter { included.contains(.init($0.hit)) }
                 var low = 160.0, high = 0.0
                 for note in notes {
                     low = min(low, note.hit.soundingPitch)
@@ -170,23 +225,25 @@ private struct MIDIChart: View {
                         return (CGPoint(x: Double(tick) * step, y: 3 + (size.height - 6) * y), 0.6 + 2.3 * pressure)
                     }
                     let first = point(note.start, note.hit)
-                    var curve = [first]
+                    var curve = [first], last = first
                     for move in note.moves {
-                        let next = point(move.tick, move.hit)
-                        if next.0.x - curve.last!.0.x >= 0.45 { curve.append(next) }
+                        if Double(move.tick) * step - last.0.x < 0.45 { continue }
+                        last = point(move.tick, move.hit)
+                        curve.append(last)
                     }
                     curve.append((CGPoint(x: max(first.0.x + 2, Double(note.end) * step),
-                                          y: curve.last!.0.y), curve.last!.1))
+                                          y: last.0.y), last.1))
                     var ribbon = Path()
                     ribbon.move(to: first.0)
                     for (p, width) in curve { ribbon.addLine(to: CGPoint(x: p.x, y: p.y - width)) }
                     for (p, width) in curve.reversed() { ribbon.addLine(to: CGPoint(x: p.x, y: p.y + width)) }
                     ribbon.closeSubpath()
-                    context.fill(ribbon, with: .color(tint(.init(note.hit)).opacity(0.84)))
+                    context.fill(ribbon, with: .color(MIDITracks.Role(note.hit).tint.opacity(0.84)))
                 }
             } else {
-                let band = size.height / Double(max(1, plan.parts.count))
-                for (index, part) in plan.parts.enumerated() {
+                let parts = plan.parts.filter { included.contains($0.role) }
+                let band = size.height / Double(max(1, parts.count))
+                for (index, part) in parts.enumerated() {
                     let pitches = part.notes.map { Double($0.pitch) }
                     let low = pitches.min() ?? 0, high = pitches.max() ?? 0
                     let thickness = min(3.3, max(1.1, band * 0.19))
@@ -197,7 +254,7 @@ private struct MIDIChart: View {
                                           width: max(2, step * Double(key.end - key.start) - 1), height: thickness)
                         let strength = 0.55 + 0.45 * Double(key.velocity) / 127
                         context.fill(Path(roundedRect: rect, cornerRadius: 1.5),
-                                     with: .color(tint(part.role).opacity(strength)))
+                                     with: .color(part.role.tint.opacity(strength)))
                     }
                 }
             }

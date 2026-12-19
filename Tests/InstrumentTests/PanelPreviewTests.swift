@@ -121,6 +121,68 @@ final class PanelPreviewTests: XCTestCase {
         }
     }
 
+    /// Exercise both choices in an offscreen host. Events stay local to
+    /// this test window. No Save dialog, system pointer or user file.
+    @MainActor func testExportAccessoryButtonsKeepOnePlayablePart() async throws {
+        guard ProcessInfo.processInfo.environment["PAD_PANEL_PREVIEW"] == "1" else { return }
+        _ = NSApplication.shared
+        let map = Keymap()
+        var events = [BeatEvent]()
+        for i in 0..<5 {
+            let hit = Hit(id: i + 1, pitch: Double(62 + i), velocity: 0.72, pressure: 0.58, slide: 0.51,
+                          x: 0.5, layers: [Layer(i == 4 ? Drum.hand.rawValue : 2, 0.62)],
+                          source: map, input: i == 1 ? .chords : .keys,
+                          flowPart: i == 4 ? .rhythm : i == 3 ? .reply : nil, arpeggiated: i == 2)
+            events.append(BeatEvent(beat: 0.5 * Double(i), kind: .on, hit: hit))
+            events.append(BeatEvent(beat: 0.5 * Double(i) + 0.4, kind: .off, hit: hit))
+        }
+        let score = MIDIScore(takes: [.init(index: 0, level: 1, events: events)], map: map, bpm: 96,
+                              beats: 4, route: .aftertouch, chords: 0.55, duet: 0.6)
+        let plan = try MIDIExport(score: score).prepare()
+        let selection = MIDISelection(route: score.route)
+        let view = NSHostingView(rootView: MIDIExportPanel(plan: plan, selection: selection))
+        let rect = NSRect(origin: .zero, size: view.fittingSize).integral
+        let win = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        win.isReleasedWhenClosed = false
+        defer { win.close() }
+        view.sizingOptions = []
+        win.contentView = view
+        view.frame = rect
+        win.alphaValue = 0.01
+        win.setFrameOrigin(NSPoint(x: -6000, y: -6000))
+        win.orderBack(nil)
+        try await Task.sleep(for: .milliseconds(125))
+        view.layoutSubtreeIfNeeded()
+        func tap(_ x: CGFloat, _ top: CGFloat) async throws {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: rect.height - top),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: win.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+                win.sendEvent(event)
+                try await Task.sleep(for: .milliseconds(45))
+            }
+            view.layoutSubtreeIfNeeded()
+        }
+        XCTAssertEqual(selection.filename("Silk"), "Silk – Tracks.mid")
+        try await tap(155, 33)
+        XCTAssertEqual(selection.format, .mpe)
+        XCTAssertEqual(selection.filename("Silk"), "Silk – MPE.mid")
+        XCTAssertFalse(selection.included(in: plan).contains(.drums))
+        for x in [129, 205, 282, 51] { try await tap(CGFloat(x), 140) }
+        XCTAssertEqual(selection.included(in: plan), [.melody])
+        let lead = plan.selecting(selection.included(in: plan))
+        let parsed = try SMFReader(lead.data(selection.format, route: selection.route))
+        XCTAssertEqual(parsed.tracks[0].messages.filter { $0.bytes[0] & 0xf0 == 0x90 }.count, 1)
+        try await tap(53, 33)
+        XCTAssertEqual(selection.format, .tracks)
+        XCTAssertEqual(selection.included(in: plan), [.melody, .drums])
+        try await tap(51, 140)
+        try await tap(155, 33)
+        XCTAssertEqual(selection.format, .tracks)
+        XCTAssertEqual(selection.included(in: plan), [.drums])
+        XCTAssertEqual(view.frame.size, rect.size)
+    }
+
     @MainActor private func captureMIDI(preferences: UserDefaults, file: URL) throws {
         let studio = Studio(preferences: preferences, loopFile: file)
         studio.loop.onSave = {}
@@ -140,7 +202,7 @@ final class PanelPreviewTests: XCTestCase {
             let panel = MIDIExportPanel(plan: plan, selection: selection)
             let size = try capture(key, panel, studio: studio)
             XCTAssertEqual(size.width, 410, accuracy: 1)
-            XCTAssertLessThan(size.height, 217)
+            XCTAssertLessThan(size.height, 231)
             return size
         }
         let before = try screenshot("midi-tracks")
@@ -151,6 +213,12 @@ final class PanelPreviewTests: XCTestCase {
         let after = try screenshot("midi-mpe")
         XCTAssertEqual(before, after, "Switching format must not resize the native save panel")
         XCTAssertEqual(studio.mpeRoute, export.score.route)
+        for role in plan.roles where role != .melody { selection.toggle(role, in: plan) }
+        XCTAssertEqual(selection.included(in: plan), [.melody])
+        let lead = try screenshot("midi-lead")
+        XCTAssertEqual(before, lead)
+        selection.format = .tracks
+        XCTAssertEqual(selection.included(in: plan), [.melody, .drums])
     }
 
     @MainActor private func capturePerformances(preferences: UserDefaults, file: URL) async throws {

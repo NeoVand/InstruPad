@@ -222,6 +222,13 @@ final class MIDIRoundTripTests: XCTestCase {
         print("Backshore MIDI: \(ordinary.notes.count) notes, \(expressive.notes.count) pitched, "
               + "\(expressive.controls.count) MPE controls")
         try mpe.write(to: base.appendingPathComponent("Backshore-MPE.mid"), options: .atomic)
+        let isolated = try export.prepare().selecting([.melody]).data(.mpe, route: .neural)
+        let melody = try read(isolated, bpm: 90, tracks: 1)
+        XCTAssertEqual(melody.notes.count, 12)
+        XCTAssertEqual(melody.pitches, ordinary.notes.filter { $0.message.channel == 0 }.map { $0.message.note }.sorted())
+        XCTAssertTrue(melody.controls.contains { $0.message.status & 0xf0 == 0xb0 && $0.message.data1 == 74 && $0.beat > 0 })
+        XCTAssertTrue(melody.controls.contains { $0.message.status & 0xf0 == 0xe0 && $0.beat > 0 })
+        try isolated.write(to: base.appendingPathComponent("Backshore-Lead-MPE.mid"), options: .atomic)
         try recut(ordinary, to: base.appendingPathComponent("Backshore-Recut.wav"))
     }
 

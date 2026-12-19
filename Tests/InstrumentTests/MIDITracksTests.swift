@@ -93,6 +93,39 @@ final class MIDITracksTests: XCTestCase {
         XCTAssertEqual(plan.notes.count, 3)
     }
 
+    func testLiftOnlyTheLeadOutOfAMixedTakeWithoutStealingItsExpression() throws {
+        var timeline = [event(0, .on, 72), event(0.25, .on, 48, id: 2), event(0.5, .on, 36, id: 3),
+                        event(0.6, .off, 36, id: 3), event(1, .move, 72.35),
+                        event(1.5, .off, 48, id: 2), event(2, .off, 72)]
+        for i in timeline.indices {
+            if timeline[i].hit.id == 2 { timeline[i].hit.input = .chords }
+            if timeline[i].hit.id == 3 { timeline[i].hit.flowPart = .rhythm }
+        }
+        let plan = try file(timeline).prepare()
+        let original = try plan.data(.tracks, route: .slide)
+        let selection = MIDISelection(route: .slide)
+        let initial = selection.included(in: plan)
+        XCTAssertEqual(initial, [.melody, .chords, .drums])
+        selection.format = .mpe
+        selection.toggle(.chords, in: plan)
+        selection.toggle(.melody, in: plan)
+        selection.toggle(.drums, in: plan)
+        XCTAssertEqual(selection.included(in: plan), [.melody])
+        let lead = plan.selecting(selection.included(in: plan))
+        let midi = try SMFReader(lead.data(.mpe, route: .slide))
+        let events = midi.tracks[0].messages
+        XCTAssertEqual(events.filter { $0.bytes[0] & 0xf0 == 0x90 }.map { $0.bytes[1] }, [72])
+        XCTAssertTrue(events.contains { $0.tick == 960 && $0.bytes[0] & 0xf0 == 0xe0 })
+        selection.format = .tracks
+        XCTAssertEqual(selection.included(in: plan), [.melody, .drums])
+        selection.toggle(.melody, in: plan)
+        let drums = plan.selecting(selection.included(in: plan))
+        let kit = try SMFReader(drums.data(.tracks, route: .slide))
+        XCTAssertEqual(kit.tracks.map(\.name), ["01 Drums"])
+        XCTAssertThrowsError(try plan.selecting([]).data(.tracks, route: .slide))
+        XCTAssertEqual(original, try plan.data(.tracks, route: .slide))
+    }
+
     func testSilentReturnsAndDrumOnlySelectionNeverSaveAnEmptyFile() throws {
         var drum = [event(0, .on, 38), event(0.5, .off, 38)]
         for i in drum.indices {
