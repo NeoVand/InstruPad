@@ -112,7 +112,7 @@ struct ShortcutMap: View {
                         ("Return", "Perform / controls"), ("Tab", "Live in Perform"),
                         ("− =", "Live group"), ("← →", "Live control"), ("↓ ↑", "Live value"),
                         ("/", "Keyboard map"), ("?  ⌘/", "Playing guide"),
-                        ("⌃⌘F", "Full screen"), ("⌘H", "Hide"), ("⌘W", "Close"),
+                        ("⌥G", "Pad guide"), ("⌃⌘F", "Full screen"), ("⌘H", "Hide"), ("⌘W", "Close"),
                     ] + Self.restartKey + [("⌘Q", "Quit"), ("Esc", "Silence all")])
             }.padding(.top, 5)
         }.padding(.horizontal, 13).padding(.vertical, 6)

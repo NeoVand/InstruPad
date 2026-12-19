@@ -270,6 +270,7 @@ enum InputID: Hashable {
     var exporting = false
     var transferring = false
     private(set) var previousPerformance: PerformanceFile?
+    @ObservationIgnored private(set) var previousGuide: Int?
     var pitchHeld = false { didSet { if pitchHeld != oldValue { configure() } } }
     var bendFree = false { didSet { if bendFree != oldValue { configure() } } }
     @ObservationIgnored var showGuide: () -> Void = {}
@@ -451,6 +452,7 @@ enum InputID: Hashable {
     /// recording here too, since a pass may have started during disk I/O.
     @MainActor func restorePerformance(_ incoming: PerformanceFile) throws {
         previousPerformance = try PerformanceFile(self)
+        previousGuide = loop.guidedTake
         flushMix()
         capturing = false
         panic()

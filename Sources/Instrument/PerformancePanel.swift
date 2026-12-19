@@ -90,7 +90,9 @@ extension Studio {
     @MainActor func swapPerformance() {
         guard canTransfer, let previousPerformance else { return }
         do {
+            let guide = previousGuide
             try restorePerformance(previousPerformance)
+            loop.showPadGuide(for: guide)
         } catch {
             notice = error.localizedDescription
         }

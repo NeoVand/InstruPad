@@ -230,6 +230,10 @@ struct PlaySurface: View {
                                 HarpStrings(map: s.keymap, split: split, lights: s.loop.strings,
                                             chord: chord, now: ProcessInfo.processInfo.systemUptime)
                             }
+                            let cues = s.loop.padCues(map: s.keymap, split: split)
+                            if !cues.isEmpty {
+                                PracticeLights(cues: cues, split: split, count: s.keymap.count)
+                            }
                         }
                 }.allowsHitTesting(false)
                 if let error = s.audioError {
@@ -425,6 +429,7 @@ struct Guide: View {
                             ("⌘S", "Save a performance with editable takes, mix and synths. Save an empty loop to keep just the setup."),
                             ("⌘O", "Open a performance. Use File → Swap with Previous Performance to go back."),
                             ("⌘T", "Mix takes and add Duet. In Perform, adjust takes with the arrow keys."),
+                            ("⌥G", "Show or hide the next notes on the pad. Choose a touch take under Pad guide in the take mixer. Backing in Songs starts with this on."),
                             ("⌘E", "Export the loop as a stereo WAV."),
                             ("⇧⌘E", "Save editable MIDI tracks or a single MPE performance with individual bends and pressure."),
                         ])

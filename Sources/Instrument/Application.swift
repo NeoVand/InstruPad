@@ -351,6 +351,10 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             return true
         }
+        if down, modifiers == .option, code == 5 {
+            if !event.isARepeat { studio.loop.togglePadGuide() }
+            return true
+        }
         if down, modifiers == .option, code == 1 {
             if !event.isARepeat { studio.toggleStrum() }
             return true

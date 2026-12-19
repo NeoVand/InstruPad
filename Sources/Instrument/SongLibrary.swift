@@ -70,5 +70,8 @@ extension Studio {
         guard canTransfer, mayPlayLesson else { throw PerformanceFile.Failure.busy }
         let copy = try source.forPractice(volume: volume, curve: pressureCurve, muteLead: muteLead)
         try restorePerformance(copy)
+        if muteLead != nil {
+            loop.showPadGuide(for: copy.instruments.firstIndex { $0.mix.muted })
+        }
     }
 }

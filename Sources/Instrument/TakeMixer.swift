@@ -162,10 +162,14 @@ struct TakeSummary {
         }
         Groove()
         HStack(spacing: 6) {
-            Label(loop.count > 5 ? "Scroll for more takes. Pin to keep a sound."
-                  : "Pin to keep a sound through live changes.", systemImage: "pin.fill")
-                .font(.system(size: 12, weight: .medium, design: .rounded))
-                .foregroundStyle(Color.muted).lineLimit(1).minimumScaleFactor(0.84)
+            if loop.guideTakes.isEmpty {
+                Label(loop.count > 5 ? "Scroll for more takes. Pin to keep a sound."
+                      : "Pin to keep a sound through live changes.", systemImage: "pin.fill")
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(Color.muted).lineLimit(1).minimumScaleFactor(0.84)
+            } else {
+                padGuide
+            }
             Spacer(minLength: 0)
             Button { draft = DuetDraft(s) } label: {
                 Label("Add Duet", systemImage: "plus").fontWeight(.semibold)
@@ -173,6 +177,49 @@ struct TakeSummary {
             }.buttonStyle(HardwareKey(lit: true, subtle: true))
                 .help("Hear a partner play along with a recording and add it as a separate take")
                 .disabled(loop.playerTakes.isEmpty || loop.armed || loop.recording)
+        }
+    }
+
+    private var padGuide: some View {
+        let value = loop.guidedTake.map { "Take \($0 + 1)" } ?? "Off"
+        let lit = loop.guidedTake != nil
+        return HStack(spacing: 8) {
+            Button { loop.togglePadGuide() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: lit ? "lightbulb.fill" : "lightbulb")
+                    Text("Pad guide").fontWeight(.semibold)
+                    KeyMark("⌥G", active: lit, size: 11)
+                }.padding(.horizontal, 11).frame(height: 27)
+            }
+            .buttonStyle(HardwareKey(lit: lit)).consoleBank(.layer(0))
+            .help("Light up the next notes on the pad during playback    ⌥G")
+            .accessibilityValue(lit ? "On" : "Off")
+            Menu {
+                Button { loop.showPadGuide(for: nil) } label: {
+                    if !lit { Label("Off", systemImage: "checkmark") }
+                    else { Text("Off") }
+                }
+                Divider()
+                ForEach(loop.guideTakes.sorted(), id: \.self) { i in
+                    if summaries.indices.contains(i), loop.instruments.indices.contains(i) {
+                        let sound = loop.instruments[i]
+                        let title = "Take \(i + 1) · \(summaries[i].title(sound))" + (sound.mix.muted ? " (muted)" : "")
+                        Button {
+                            if revision == loop.revision { loop.showPadGuide(for: i) }
+                        } label: {
+                            if loop.guidedTake == i { Label(title, systemImage: "checkmark") }
+                            else { Text(title) }
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 7) {
+                    Text(value).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                }.padding(.horizontal, 10).frame(height: 27).background(Color.keySurface, in: Capsule())
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("Touch take for the pad guide").accessibilityValue(value)
+                .help("Choose a touch take to follow. Mute it to play the melody yourself.")
         }
     }
 

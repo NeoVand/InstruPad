@@ -163,6 +163,14 @@ import XCTest
             XCTFail("Duet did not install the expected preview")
         }
         try await settle()
+        XCTAssertNil(s.loop.guidedTake)
+        let revision = s.loop.revision
+        try await tap(73, view.frame.height - 24)
+        XCTAssertEqual(s.loop.guidedTake, 0)
+        XCTAssertTrue(s.loop.isTakeAudible(0))
+        try await tap(73, view.frame.height - 24)
+        XCTAssertNil(s.loop.guidedTake)
+        XCTAssertEqual(s.loop.revision, revision)
         try await tap(430, view.frame.height - 24)
         try await awaitPreview()
         XCTAssertGreaterThan(view.frame.height, 350)
