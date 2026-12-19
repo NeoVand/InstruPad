@@ -38,6 +38,21 @@ import XCTest
         XCTAssertEqual(take.first?.hit.id, take.last?.hit.id)
     }
 
+    func testPunchOutDrainsAnAttackThatStillLooksArmed() throws {
+        let makeStudio = try isolatedSession()
+        let studio = makeStudio()
+        defer { XCTAssertNil(studio.close()) }
+        studio.loop.toggleRecord()
+        studio.player.submit([PadFinger(id: 7, x: 0.22, y: 0.62, pressure: 0.48)])
+        studio.loop.toggleRecord()
+        XCTAssertFalse(studio.loop.recording)
+        XCTAssertFalse(studio.loop.armed)
+        XCTAssertTrue(studio.loop.playing)
+        let take = try XCTUnwrap(studio.loop.snapshot().first)
+        XCTAssertEqual(take.filter { $0.kind != .move }.map(\.kind), [.on, .off])
+        XCTAssertEqual(take.last?.hit.pressure, 0.48)
+    }
+
     func testStopCapturesQueuedPressureWithoutLiftingTheLiveFinger() throws {
         let makeStudio = try isolatedSession()
         let studio = makeStudio()
