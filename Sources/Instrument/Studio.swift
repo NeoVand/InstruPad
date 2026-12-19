@@ -145,6 +145,7 @@ enum InputID: Hashable {
     private(set) var metalTimbres = false
     private var surveying = false
     var auditioning = false
+    let lessonAudio = LessonAudio()
     private var comparison = [Scene]()
     private var ahead = [Scene]()
     private var auditionTimer: Timer?
@@ -155,6 +156,7 @@ enum InputID: Hashable {
     var canGoForward: Bool { !ahead.isEmpty }
     var vote: Bool? { discovery.rating(scene) }
     var mayAudition: Bool { !loop.armed && !loop.recording }
+    var mayPlayLesson: Bool { mayAudition && !loop.playing }
 
     var calibrationHint: String?
     var touchInputs: [Double] { hits.values.compactMap { $0.touch?.input } }
@@ -272,6 +274,7 @@ enum InputID: Hashable {
         loop.startTempo = { [weak self] in self?.latchedTempo.map { Int($0.rounded()) } }
         loop.onTransport = { [weak self] clock in
             guard let self else { return }
+            if clock.anchor != nil { self.lessonAudio.stop() }
             self.syncTempo(nil)
             self.player.transportChanged(clock, following: self.loop.followsClock, seek: self.clockSeek,
                                          firstTake: self.loop.recording && self.loop.count == 0)
@@ -1075,7 +1078,14 @@ extension Studio {
         hits[.audition] = auditionHand.active[i]
     }
 
+    func listenToLesson(_ score: [BeatEvent]) {
+        guard mayPlayLesson else { return }
+        stopAudition()
+        lessonAudio.play(score, on: self)
+    }
+
     private func stopAudition() {
+        lessonAudio.stop()
         guard auditioning else { return }
         auditioning = false
         auditionTimer?.invalidate()

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A private, silent four-note performance. Read the live planner's score
+/// A private four-note performance. Read the live planner's score
 /// at lift so the example respects the player's key, mode and register.
 struct DuetLessonPhrase {
     static let initial = [5, 6, 7, 8]  // H J K L
@@ -14,11 +14,12 @@ struct DuetLessonPhrase {
     let call: [Hit]
     let reply: [FlowMotif.Note]
 
-    init(map: Keymap, lanes: [Int] = initial, response: FlowResponse = .mirror) {
+    init(map: Keymap, lanes: [Int] = initial, response: FlowResponse = .mirror, voice: FlowVoice = .orbit) {
         self.map = map
         self.lanes = lanes
-        settings = FlowSettings(enabled: true, style: .answer, voice: .orbit,
-                                fill: 0.85, follow: false, response: response)
+        let answering = voice.isRhythm || voice == .ambient ? FlowVoice.orbit : voice
+        settings = FlowSettings(enabled: true, style: .answer, voice: answering,
+                                fill: 0.85, mix: 0.80, follow: false, response: response)
         call = lanes.enumerated().map { i, lane in
             Hit(id: i + 1, pitch: Double(map.pitch(lane)), velocity: 0.68, pressure: 0.58,
                 slide: 0.48, x: map.center(lane), layers: Scene.silk.layers, source: map, input: .keys)
@@ -28,22 +29,29 @@ struct DuetLessonPhrase {
         _ = duet.configure(settings, map: map, transport: transport, at: 0)
         let seconds = 60 / Double(Self.bpm)
         for (index, hit) in call.enumerated() {
-            _ = duet.listen([hit], at: Double(index) * Self.step * seconds)
+            let start = Double(index) * Self.step
+            _ = duet.listen([hit], at: start * seconds)
+            _ = duet.listen([], at: (start + Self.gate) * seconds)
         }
-        let lift = (Double(call.count - 1) * Self.step + Self.gate) * seconds
-        _ = duet.listen([], at: lift)
-        reply = duet.meter(at: lift).upcoming
+        reply = duet.meter(at: Double(call.count) * Self.step * seconds).upcoming
     }
 }
 
 struct LearnDuet: View {
-    let map: Keymap
+    let s: Studio
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var lanes = DuetLessonPhrase.initial
     @State private var response = FlowResponse.mirror
     @State private var partners = false
     @State private var partner = FlowVoice.orbit
 
+    private var phrase: DuetLessonPhrase {
+        DuetLessonPhrase(map: s.keymap, lanes: lanes, response: response, voice: partner)
+    }
+
     var body: some View {
+        let playing = s.lessonAudio.playing
+        let title = playing ? "Stop" : s.mayPlayLesson ? "Listen" : s.loop.playing ? "Loop on" : "Armed"
         VStack(spacing: 7) {
             HStack(spacing: 4) {
                 if partners {
@@ -68,23 +76,44 @@ struct LearnDuet: View {
                         .accessibilityHint(shape.hint).help(shape.hint)
                 }
                 Button { partners.toggle() } label: {
-                    Text("Partners").frame(width: 78, height: 27)
+                    HStack(spacing: 4) {
+                        Text(partners ? "Partners" : phrase.settings.voice.rawValue)
+                        Image(systemName: partners ? "chevron.up" : "chevron.down").font(.system(size: 9))
+                    }.lineLimit(1).minimumScaleFactor(0.80).frame(width: 81, height: 27)
                 }.buttonStyle(HardwareKey(lit: partners))
                     .accessibilityAddTraits(partners ? .isSelected : [])
                     .help("Explore the Duet voices")
+                Button {
+                    if playing { s.lessonAudio.stop() }
+                    else { s.listenToLesson(phrase.score(solo: partners ? partner : nil)) }
+                } label: {
+                    Label(title, systemImage: playing ? "stop.fill" : "play.fill")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .frame(width: 76, height: 27)
+                }
+                .buttonStyle(HardwareKey(lit: playing)).disabled(!s.mayPlayLesson)
+                .help(!s.mayPlayLesson ? "Stop the loop and disarm recording to hear this example" :
+                    partners ? "Hear a bar of " + partner.rawValue : "Hear both sides of the phrase")
             }
             if partners {
                 voices.frame(height: 63)
             } else {
-                let phrase = DuetLessonPhrase(map: map, lanes: lanes, response: response)
+                let phrase = self.phrase
                 HStack(spacing: 7) {
                     contour(phrase.call.map { Int($0.pitch) }, lead: true)
-                    Image(systemName: "arrow.right").foregroundStyle(Color.muted)
+                    Image(systemName: "arrow.right")
+                        .foregroundStyle(s.lessonAudio.waitingForReply ? Color.apricot : Color.muted)
                         .accessibilityHidden(true)
                     contour(phrase.reply.map(\.pitch), lead: false)
                 }.frame(height: 63)
             }
         }
+        .onChange(of: lanes) { s.lessonAudio.stop() }
+        .onChange(of: response) { s.lessonAudio.stop() }
+        .onChange(of: partners) { s.lessonAudio.stop() }
+        .onChange(of: partner) { s.lessonAudio.stop() }
+        .onChange(of: s.keymap) { s.lessonAudio.stop() }
+        .onDisappear { s.lessonAudio.stop() }
     }
 
     private var voices: some View {
@@ -99,7 +128,8 @@ struct LearnDuet: View {
                         .accessibilityAddTraits(partner == voice ? .isSelected : [])
                 }
             }
-            Text(partner.rawValue + "   ·   " + partner.hint).lineLimit(1).minimumScaleFactor(0.8)
+            let tip = partner.isRhythm || partner == .ambient ? "Solo only   ·   Orbit plays the melodic reply" : partner.hint
+            Text(partner.rawValue + "   ·   " + tip).lineLimit(1).minimumScaleFactor(0.8)
         }
     }
 
@@ -113,6 +143,7 @@ struct LearnDuet: View {
         let tint = lead ? Color.moss : .apricot
         return HStack(spacing: 0) {
             ForEach(notes.indices, id: \.self) { i in
+                let active = s.lessonAudio.cue == i + (lead ? 0 : lanes.count)
                 Group {
                     if lead {
                         PhraseKey(lane: $lanes[i], pitch: notes[i], index: i)
@@ -124,6 +155,9 @@ struct LearnDuet: View {
                             .accessibilityLabel("Reply note \(i + 1), \(noteName(notes[i]))")
                     }
                 }
+                .shadow(color: tint.opacity(active ? 0.85 : 0), radius: 6)
+                .scaleEffect(active && !reduceMotion ? 1.12 : 1)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.09), value: active)
                 .offset(y: offsets[i])
                 .frame(maxWidth: .infinity)
             }
@@ -155,6 +189,7 @@ private struct PhraseKey: View {
     let pitch: Int
     let index: Int
     @State private var origin: Int?
+    @State private var dragged = false
 
     var body: some View {
         Text(Keymap.keys[lane]).fontWeight(.bold)
@@ -166,13 +201,15 @@ private struct PhraseKey: View {
                 .onChanged { drag in
                     let start = origin ?? lane
                     origin = start
+                    if abs(drag.translation.height) >= 3 { dragged = true }
                     move(start - Int((drag.translation.height / 10).rounded()))
                 }
                 .onEnded { drag in
-                    if abs(drag.translation.height) < 3, lane == origin {
+                    if !dragged, abs(drag.translation.height) < 3, lane == origin {
                         lane = (lane + 1) % Keymap.keys.count
                     }
                     origin = nil
+                    dragged = false
                 })
             .help("\(noteName(pitch))   ·   Drag up or down to change the key")
             .accessibilityLabel("Your note \(index + 1)")

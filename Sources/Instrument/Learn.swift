@@ -255,7 +255,7 @@ private struct LessonDiagram: View {
             case .sound: dials
             case .shape: filter
             case .arp: arp
-            case .duet: LearnDuet(map: s.keymap)
+            case .duet: LearnDuet(s: s)
             case .loop: loop
             case .discover: discovery
             case .midi: midi
