@@ -242,7 +242,7 @@ private struct LessonDiagram: View {
     @State private var mode = LayerBlend.morph
     @State private var pattern = ArpPattern.bounce
     @State private var patch = SynthEngine.prism.recipes[0]
-    @State private var depth = 0.44
+    @State private var depth = 0.54
     @State private var syncMode = ModSync.grid
     @State private var route = MPERoute.slide
     @State private var lead = true
@@ -366,7 +366,11 @@ private struct LessonDiagram: View {
 
     private var dials: some View {
         VStack(spacing: 4) {
-            Text("Practice dials   ·   Drag up or down, double-click to reset").foregroundStyle(Color.muted)
+            HStack {
+                Text("Drag up or down. Double-click to reset.").foregroundStyle(Color.muted)
+                Spacer()
+                PracticeButton(s: s, study: .synth(patch))
+            }
             HStack {
                 ForEach(0..<4) { i in
                     MetalKnob(SynthEngine.prism.labels[i], $patch.macros[i], SynthEngine.prism.recipes[0].macros[i], 52)
@@ -376,15 +380,14 @@ private struct LessonDiagram: View {
     }
 
     private var filter: some View {
-        var demo = SynthDesign(name: "Sweep", filter: .low, cutoff: position, resonance: 0.66,
-                              wave: .triangle, target: .cutoff, depth: depth, rate: .quarter)
-        demo.syncMode = syncMode
+        let demo = LayerPractice.sweep(cutoff: position, depth: depth, sync: syncMode)
         return VStack(spacing: 3) {
             HStack(spacing: 11) {
                 LayerSyncSwitch(selection: $syncMode).consoleBank(.layer(2))
-                Text(syncMode == .grid ? "All notes follow the same wave." : "Each note starts its own wave.")
+                Text(syncMode == .grid ? "All notes share one wave." : "Each note restarts the wave.")
                     .foregroundStyle(Color.muted)
                 Spacer(minLength: 0)
+                PracticeButton(s: s, study: .filter(demo))
             }
             HStack(spacing: 26) {
                 VStack(spacing: 3) {
@@ -414,7 +417,10 @@ private struct LessonDiagram: View {
             HStack(spacing: 4) {
                 ForEach(sequence.indices, id: \.self) { i in
                     let ratio = (sequence[i] - minimum) / range
-                    Capsule().fill(i.isMultiple(of: 2) ? Color.moss : .iris)
+                    let tint = i.isMultiple(of: 2) ? Color.moss : .iris
+                    let active = s.lessonAudio.cue == i
+                    Capsule().fill(active ? Color.pearl : tint)
+                        .shadow(color: tint.opacity(active ? 1 : 0), radius: 5)
                         .frame(height: 6).offset(y: (0.5 - ratio) * 38)
                 }
             }.frame(height: 46).accessibilityElement(children: .ignore)
@@ -424,7 +430,9 @@ private struct LessonDiagram: View {
                     Button { pattern = option } label: {
                         Text(option.rawValue).frame(maxWidth: .infinity, minHeight: 27)
                     }.buttonStyle(HardwareKey(lit: pattern == option))
+                        .accessibilityAddTraits(pattern == option ? .isSelected : [])
                 }
+                PracticeButton(s: s, study: .arp(pattern))
             }
         }
     }
@@ -490,5 +498,30 @@ private struct LessonDiagram: View {
                 Text("Device").foregroundStyle(lead ? Color.pearl : .moss)
             }
         }
+    }
+}
+
+private struct PracticeButton: View {
+    let s: Studio
+    let study: LayerPractice
+
+    var body: some View {
+        let playing = s.lessonAudio.playing
+        let title = playing ? "Stop" : s.mayPlayLesson ? "Listen" : s.loop.playing ? "Loop on" : "Armed"
+        Button {
+            if playing { s.lessonAudio.stop() }
+            else { s.listenToPractice(study) }
+        } label: {
+            Label(title, systemImage: playing ? "stop.fill" : "play.fill")
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .frame(width: 76, height: 27)
+        }
+        .buttonStyle(HardwareKey(lit: playing)).disabled(!playing && !s.mayPlayLesson)
+        .help(s.mayPlayLesson ? "Try the controls while the example plays" :
+                "Stop the loop and disarm recording to hear this example")
+        .onChange(of: study) { old, next in s.lessonAudio.revise(old, to: next) }
+        .onChange(of: s.liveBPM) { s.lessonAudio.retimePractice() }
+        .onChange(of: s.keymap) { s.lessonAudio.stop() }
+        .onDisappear { s.lessonAudio.stop() }
     }
 }

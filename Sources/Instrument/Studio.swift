@@ -1099,6 +1099,12 @@ extension Studio {
         lessonAudio.play(score, on: self)
     }
 
+    func listenToPractice(_ practice: LayerPractice) {
+        guard mayPlayLesson else { return }
+        stopAudition()
+        lessonAudio.play(practice.score(keymap), on: self, practice: practice)
+    }
+
     private func stopAudition() {
         lessonAudio.stop()
         guard auditioning else { return }
