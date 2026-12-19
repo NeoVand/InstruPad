@@ -102,7 +102,7 @@ struct SongMelody {
         let pitch = (note.moves.last(where: { $0.tick <= tick })?.hit ?? note.hit).pitch
         let near = Keymap.keys.indices.min { abs(Double(map.pitch($0)) - pitch) < abs(Double(map.pitch($1)) - pitch) }
         let key = near.flatMap { abs(Double(map.pitch($0)) - pitch) <= 1 ? $0 : nil }
-        return (key, noteName(Int(pitch.rounded())))
+        return (key, map.noteName(Int(pitch.rounded())))
     }
 }
 

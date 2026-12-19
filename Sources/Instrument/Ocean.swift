@@ -103,7 +103,7 @@ private struct Wake {
         if phase > 2 * .pi { phase -= 2 * .pi }
     }
 
-    func write(to data: inout [SIMD4<Float>], at i: Int, size: SIMD2<Float>, scale: Float) {
+    func write(to data: inout [SIMD4<Float>], at i: Int, size: SIMD2<Float>, scale: Float, map: Keymap) {
         // A unit-determinant stretch preserves projected area on rotation.
         // Convert the sensor's Y-up angle to the screen's Y-down coordinates.
         let axis = Float(-(footprint?.angle ?? 0))
@@ -121,7 +121,7 @@ private struct Wake {
         data[i + 3] = SIMD4(depth, phase, released ? 0 : (live ? 1 : -1), radius)
         data[i + 4] = spectrum.lowHalf
         data[i + 5] = spectrum.highHalf
-        data[i + 6] = SIMD4(click, area, seed, min(127, max(0, note)))
+        data[i + 6] = SIMD4(click, area, seed, Float(NoteSpelling.glyph(map, Int(note))))
         data[i + 7] = SIMD4(drift.x, drift.y, trail.x, trail.y)
         data[i + 8] = SIMD4(normal.x, normal.y, footprint == nil ? 0 : aspect, blend)
     }
@@ -134,16 +134,16 @@ private func noteAtlas(_ device: MTLDevice) -> MTLTexture? {
     let w = 128
     let h = 64
     let width = 16 * w
-    let height = 8 * h
+    let height = ((NoteSpelling.glyphs.count + 15) / 16) * h
     guard
         let ctx = CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
             space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
     else { return nil }
     let font = NSFont.systemFont(ofSize: 44, weight: .semibold)
-    for n in 0..<128 {
+    for (n, name) in NoteSpelling.glyphs.enumerated() {
         let label = NSAttributedString(
-            string: noteName(n), attributes: [.font: font, .foregroundColor: NSColor.white])
+            string: name, attributes: [.font: font, .foregroundColor: NSColor.white])
         let line = CTLineCreateWithAttributedString(label)
         let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
         let x = CGFloat((n % 16) * w + w / 2)
@@ -381,7 +381,7 @@ final class Water: NSObject, MTKViewDelegate {
         }
         for (i, entry) in ordered.enumerated() {
             let slot = i < playing ? playing - i - 1 : i
-            entry.value.write(to: &data, at: 14 + slot * 9, size: SIMD2(w * padFraction, h), scale: scale)
+            entry.value.write(to: &data, at: 14 + slot * 9, size: SIMD2(w * padFraction, h), scale: scale, map: map)
         }
         let firstClick = data.count + 1
         studio.clicks.write(to: &data, at: clickPreviewTime ?? ProcessInfo.processInfo.systemUptime)

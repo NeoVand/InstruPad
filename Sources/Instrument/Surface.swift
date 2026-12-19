@@ -156,7 +156,7 @@ struct PlaySurface: View {
 
     private func label(_ lane: LaneSignal, upper: Bool, flipBend: Bool = false) -> some View {
         let idle: Color = upper ? .pearl : Color.pearl.opacity(0.96)
-        return Text(noteName(lane.labelPitch))
+        return Text(s.keymap.noteName(lane.labelPitch))
             .foregroundStyle(lane.on ? Color.sunlight : idle)
             .shadow(color: lane.on ? .sunlight.opacity(0.31) : .black.opacity(0.70), radius: 2)
             .overlay(alignment: .trailing) {

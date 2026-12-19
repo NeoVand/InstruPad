@@ -69,14 +69,14 @@ struct ShortcutMap: View {
             }.lineLimit(1)
             HStack(spacing: 6) {
                 ForEach(PlayingKeys.chords.indices, id: \.self) { i in
-                    let pitches = scale.chord(i).map { pitchNames[$0 % 12] }.joined(separator: " ")
+                    let pitches = scale.chord(i).map { scale.pitchName($0) }.joined(separator: " ")
                     playingKey(PlayingKeys.chords[i], key: String(i + 1), detail: pitches, chord: true)
                 }
             }
             HStack(spacing: 6) {
                 ForEach(PlayingKeys.notes.indices, id: \.self) { i in
                     playingKey(
-                        PlayingKeys.notes[i], key: Keymap.keys[i], detail: noteName(scale.pitch(i)), chord: false)
+                        PlayingKeys.notes[i], key: Keymap.keys[i], detail: scale.noteName(scale.pitch(i)), chord: false)
                 }
             }
             HStack(alignment: .top, spacing: 12) {

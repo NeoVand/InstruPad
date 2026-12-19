@@ -472,10 +472,11 @@ fragment half4 lens(Drop q [[stage_in]], texture2d<float> lines [[texture(0)]],
     // fingertip centre while the surrounding water deforms independently.
     float typeScale = min(mix(12.,14.5,live)*p[1].w, note.w*.70/aspect)/44.;
     float2 glyph = u*note.w/typeScale/float2(128.,64.)+.5;
-    uint midi = uint(gesture.w);
-    float2 cell = float2(midi%16,7-midi/16);
+    uint index = uint(gesture.w);
+    uint rows = labels.get_height() / 64;
+    float2 cell = float2(index%16,rows-1-index/16);
     constexpr sampler glyphSampler(coord::normalized,address::clamp_to_edge,filter::linear);
-    float ink = labels.sample(glyphSampler,(cell+clamp(glyph,.01,.99))/float2(16.,8.)).r;
+    float ink = labels.sample(glyphSampler,(cell+clamp(glyph,.01,.99))/float2(16.,rows)).r;
     ink *= float(all(abs(glyph-.5)<.49));
     body = mix(body,float3(.98,1.,1.),ink);
     float alpha = coverage + (1.-coverage)*shadow;
