@@ -174,6 +174,8 @@ Enhanced input uses the undocumented macOS MultitouchSupport framework during fo
 
 Run the Swift and DSP checks or render your own comparison without opening the interface.
 
+**Compare all 61 factory instruments.** Run `python3 Tools/Performance/first-touch.py` with FFmpeg installed. Open `.build/FirstTouch.m4a` in QuickTime and choose a chapter by sound name. Every chapter plays the same pressure swell through both clicks, then short taps, overlapping notes and two chords. The levels are the instrument’s own. [How the comparison works](Docs/Guide.md#compare-factory-sounds)
+
 ```sh
 swift test -c release
 Tools/DSP/test.sh

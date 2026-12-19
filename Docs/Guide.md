@@ -28,6 +28,19 @@ Choose **Fit touch** to [tune the pressure range](#tune-your-touch) or go to **M
 
 **Stay in Perform.** Press **⌥1–3** to jump straight to a layer and use **← →** to choose a control and **↓ ↑** to change it. Press **Tab** to leave the live controls. **Tab** also opens them from scratch. **−** and **=** change groups, including Arpeggio. **… → Haptic guides** adds optional tactile landmarks for roots or settled pitches. Try gently rolling an elongated fingertip with Enhanced input enabled to hear Area Blend change. See [trackpad notes](TrackpadResearch.md) for hardware constraints.
 
+### Compare factory sounds
+
+Run `python3 Tools/Performance/first-touch.py` from the checkout with FFmpeg installed. In `.build/FirstTouch.m4a`, skip between chapters to compare the same 17.5 seconds on each instrument. Leave the volume alone while listening.
+
+| Within each chapter | Listen for |
+| --- | --- |
+| 0–5 seconds | A light touch grows through Body and Air. A little finger vibrato arrives as the pressure builds. |
+| 5–10 seconds | Quick taps give way to three overlapping fingers. Listen for the attack of each note. |
+| 10–15 seconds | The same hand plays over two chords. Compare the level before and after the other hand comes in. |
+| 15–17.5 seconds | Listen to the sound die away. The last tenth of a second fades into the next chapter. |
+
+The [study](../Tests/InstrumentTests/FirstTouchStudies.swift) feeds simulated contacts to the hand engine at 120 Hz and plays the Mac chord keys at 96 BPM. Each instrument gets a fresh synth, Gentle dynamics and the same master level. Individual 24-bit WAV files remain in `.build` with their full tails. Run `PAD_FIRST_TOUCH=bank swift test -c release --filter FirstTouchStudies` to check the dynamics without encoding a listening copy.
+
 ### Take the melody
 
 Press **? → Songs** with the loop paused and recording disarmed. Choose **Backshore** and click **Listen**. Watch the mint melody climb over the orange chords. The purple notes mark the other players. Four lights count the beats, and the Mac keys light up under the melody. Switch to **Backing** and press **Listen** again. The dim notes and keys keep showing your part.
