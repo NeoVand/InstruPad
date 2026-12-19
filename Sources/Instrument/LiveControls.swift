@@ -89,7 +89,7 @@ struct LiveControls {
             }
             var controls = [choice("Filter", \.filter), knob("Cutoff", \.cutoff), knob("Resonance", \.resonance),
                             knob("Sweep", \.sweep), choice("LFO shape", \.wave), choice("Route", \.target),
-                            knob("LFO amount", \.depth), choice("Speed", \.rate)]
+                            knob("LFO amount", \.depth), choice("Speed", \.rate), choice("LFO sync", \.syncMode)]
             for i in 0..<4 {
                 var parameter = knob("Macro \(i + 1)", \.macros[i])
                 parameter.macroTitle = { $0.scene.layers[index].engine?.labels[i] }
@@ -207,6 +207,7 @@ struct LiveControls {
         guard active else { return nil }
         switch parameter.name {
         case "Depth": return "LFO depth"
+        case "LFO amount": return "Amount"
         case "Finger vibrato": return "Finger vib"
         case "Mix": return "Duet mix"
         case "Compression": return "Compress"

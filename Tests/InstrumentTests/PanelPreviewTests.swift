@@ -43,9 +43,9 @@ final class PanelPreviewTests: XCTestCase {
         s.capturing = true
         s.focusSynth(1)
         XCTAssertEqual(s.visibleSynthSlot, 1)
-        for (tab, control) in [("voice", "Detune"), ("filter", "Resonance"), ("lfo", "LFO amount")] {
+        for (tab, control) in [("voice", "Detune"), ("filter", "Resonance"), ("lfo", "LFO amount"), ("grid", "LFO sync")] {
             func title() -> String { s.live.parameter.macroTitle?(s) ?? s.live.parameter.name }
-            for _ in 0..<12 {
+            for _ in LiveControls.Parameter.layer(1) {
                 if title() == control { break }
                 XCTAssertTrue(s.handleLiveKey(124, repeating: false))
             }
@@ -60,6 +60,8 @@ final class PanelPreviewTests: XCTestCase {
             try capture("strip-\(tab)", strip, studio: s, size: CGSize(width: 650, height: 154))
         }
         s.capturing = false
+        XCTAssertEqual(s.scene.layers[1].settings.syncMode, .grid)
+        try capture("editor-grid", SynthEditor(s: s, index: 1, page: .edit), studio: s, size: layerSize)
         s.arp = ArpSettings(enabled: true, source: .touch, pattern: .ends, style: .converge, hold: true)
         try capture("arp", ArpPanel(s: s), studio: s)
         // Show an actual pending reply, caught between lift and the first

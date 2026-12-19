@@ -51,7 +51,7 @@ enum Lesson: String, CaseIterable {
         case .keys: return "Put chords under a melody"
         case .layers: return "Move between three voices"
         case .sound: return "Make a sound your own"
-        case .shape: return "Make a held note breathe"
+        case .shape: return "Give a layer a pulse"
         case .arp: return "Turn a chord into a pattern"
         case .duet: return "Trade phrases with Duet"
         case .loop: return "Record an answering phrase"
@@ -91,8 +91,8 @@ enum Lesson: String, CaseIterable {
         case .shape:
             return [
                 ("Filter", "Open a layer’s sliders. Choose Low pass and lower Cutoff until the bright edge softens."),
-                ("LFO", "Select Triangle, target Cutoff and set Rate to 1/4. Raise Amount until the sound swells on each beat."),
-                ("Target", "Try Pan to move the sound across your headphones. Turn Amount to zero to stop the motion."),
+                ("LFO", "Choose Triangle and target Cutoff at 1/4. Raise Amount until you hear a swell on each beat."),
+                ("Grid", "Hold A, then add D halfway through a beat. Grid keeps both keys moving together. Note restarts the wave on D."),
             ]
         case .arp:
             return [
@@ -243,6 +243,7 @@ private struct LessonDiagram: View {
     @State private var pattern = ArpPattern.bounce
     @State private var patch = SynthEngine.prism.recipes[0]
     @State private var depth = 0.44
+    @State private var syncMode = ModSync.grid
     @State private var route = MPERoute.slide
     @State private var lead = true
 
@@ -375,23 +376,32 @@ private struct LessonDiagram: View {
     }
 
     private var filter: some View {
-        let demo = SynthDesign(name: "Sweep", filter: .low, cutoff: position, resonance: 0.66,
-                               wave: .triangle, target: .cutoff, depth: depth, rate: .quarter)
-        return HStack(spacing: 26) {
-            VStack {
-                ToneTrace(settings: demo, isLFO: false)
-                HStack {
-                    Text("Cutoff")
-                    Slider(value: $position).accessibilityLabel("Example cutoff")
-                }
+        var demo = SynthDesign(name: "Sweep", filter: .low, cutoff: position, resonance: 0.66,
+                              wave: .triangle, target: .cutoff, depth: depth, rate: .quarter)
+        demo.syncMode = syncMode
+        return VStack(spacing: 3) {
+            HStack(spacing: 11) {
+                LayerSyncSwitch(selection: $syncMode).consoleBank(.layer(2))
+                Text(syncMode == .grid ? "All notes follow the same wave." : "Each note starts its own wave.")
+                    .foregroundStyle(Color.muted)
+                Spacer(minLength: 0)
             }
-            VStack {
-                ToneTrace(settings: demo, isLFO: true)
-                HStack {
-                    Text("Amount")
-                    Slider(value: $depth).accessibilityLabel("Example LFO amount")
+            HStack(spacing: 26) {
+                VStack(spacing: 3) {
+                    ToneTrace(settings: demo, isLFO: false)
+                    HStack {
+                        Text("Cutoff")
+                        Slider(value: $position).accessibilityLabel("Example cutoff")
+                    }
                 }
-            }.consoleBank(.layer(2)).tint(.iris)
+                VStack(spacing: 3) {
+                    ToneTrace(settings: demo, isLFO: true, studio: s)
+                    HStack {
+                        Text("Amount")
+                        Slider(value: $depth).accessibilityLabel("Example LFO amount")
+                    }
+                }.consoleBank(.layer(2)).tint(.iris)
+            }
         }.controlSize(.small)
     }
 

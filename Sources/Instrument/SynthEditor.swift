@@ -40,7 +40,7 @@ struct SynthEditor: View {
                 if page == .browse {
                     VoiceBrowser(s: s, index: index, group: $group)
                 } else {
-                    ToneEditor(layer: layer, settings: design) { page = .browse }
+                    ToneEditor(s: s, layer: layer, settings: design) { page = .browse }
                 }
             }.frame(height: 298)
             Groove()
@@ -385,7 +385,7 @@ struct SynthStrip: View {
         if s.live.editingLayer == index {
             let p = s.live.parameter
             if p.macroTitle != nil && layer.engine != nil { return .sound }
-            return ["LFO shape", "Route", "LFO amount", "Speed"].contains(p.name) ? .motion : .tone
+            return ["LFO shape", "Route", "LFO amount", "Speed", "LFO sync"].contains(p.name) ? .motion : .tone
         }
         if tab == .sound && layer.engine == nil { return .tone }
         return tab ?? (layer.engine == nil ? .tone : .sound)
@@ -419,7 +419,7 @@ struct SynthStrip: View {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 17)).frame(width: 28, height: 27)
                 }.accessibilityLabel("Close synth controls")
             }.frame(height: 30)
-            ToneEditor(layer: layer, settings: Binding(
+            ToneEditor(s: s, layer: layer, settings: Binding(
                 get: { layer.settings }, set: { s.scene.layers[index].design = $0 }
             ), browse: { editor = .browse }, focus: focus)
         }.padding(.horizontal, 19).frame(width: 650, height: 154)
@@ -429,6 +429,7 @@ struct SynthStrip: View {
 }
 
 private struct ToneEditor: View {
+    let s: Studio
     let layer: Layer
     @Binding var settings: SynthDesign
     let browse: () -> Void
@@ -576,22 +577,72 @@ private struct ToneEditor: View {
                     Spacer(minLength: 0)
                     menu("LFO wave", $settings.wave, ModWave.allCases)
                 }
-                ToneTrace(settings: settings, isLFO: true)
+                ToneTrace(settings: settings, isLFO: true, studio: s)
             }.frame(width: 171)
-            VStack(spacing: 10) {
+            VStack(spacing: 5) {
                 Etch("Rate", 11, 1).foregroundStyle(Color.muted)
-                menu("LFO rate", $settings.rate, ModRate.allCases, width: 91)
+                menu("LFO rate", $settings.rate, ModRate.allCases, width: 96)
+                LayerSyncSwitch(selection: $settings.syncMode).padding(.top, 5)
             }.frame(maxWidth: .infinity)
-            VStack(spacing: 10) {
+            VStack(spacing: 5) {
                 Etch("Target", 11, 1).foregroundStyle(Color.muted)
                 let targets = ModTarget.allCases.filter { layer.engine != nil || $0.macroIndex == nil }
                 menu("LFO target", destination, targets) { choice in
                     if let i = choice.macroIndex, let engine = layer.engine { return engine.labels[i] }
                     return choice.rawValue
                 }
+                Text(settings.syncMode == .grid ? "One shared beat" : "Restart per key")
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .lineLimit(1).foregroundStyle(Color.muted).frame(height: 25).padding(.top, 5)
             }.frame(maxWidth: .infinity)
             dial("Amount", depth, baseline.depth)
         }.frame(height: 92)
+    }
+}
+
+/// The same two positions on the layer panel and in the practice example.
+struct LayerSyncSwitch: View {
+    @Binding var selection: ModSync
+    @Environment(\.liveName) private var liveName
+    @Environment(\.bank) private var bank
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(ModSync.allCases, id: \.self) { mode in
+                let description = mode == .note
+                    ? "Restart this layer’s LFO with each new note."
+                    : "Share one LFO cycle across chords and arpeggio steps."
+                Button { selection = mode } label: {
+                    Text(mode.rawValue).font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .frame(width: 48, height: 25)
+                }
+                .buttonStyle(HardwareKey(lit: selection == mode, subtle: true))
+                .accessibilityAddTraits(selection == mode ? .isSelected : [])
+                .accessibilityHint(description).help(description)
+            }
+        }
+        .background(Color.keySurface, in: Capsule())
+        .overlay {
+            if liveName == "LFO sync" {
+                RoundedRectangle(cornerRadius: 12.5, style: .circular)
+                    .stroke(bank.light.opacity(0.68), lineWidth: 1).allowsHitTesting(false)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Layer LFO sync")
+    }
+}
+
+extension ModRate {
+    // An integer number of cycles keeps dotted rates in phase when the
+    // cursor wraps. Hold and drift need several samples to show the shape.
+    func traceCycles(_ wave: ModWave) -> Double {
+        max(wave == .random || wave == .drift ? 4 : 1, ceil(2 / beats))
+    }
+
+    func tracePosition(at beat: Double, wave: ModWave) -> Double {
+        let windows = beat / (beats * traceCycles(wave))
+        return windows - floor(windows)
     }
 }
 
@@ -600,7 +651,9 @@ private struct ToneEditor: View {
 struct ToneTrace: View {
     let settings: SynthDesign
     let isLFO: Bool
+    var studio: Studio?
     @Environment(\.bank) private var bank
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private func response(_ x: Double, corner: Double) -> Double {
         let r = exp2((x - corner) * 8.3)
@@ -621,7 +674,7 @@ struct ToneTrace: View {
     }
 
     private func wave(_ x: Double) -> Double {
-        let position = x * max(1, 2 / settings.rate.beats)
+        let position = x * settings.rate.traceCycles(settings.wave)
         let phase = position - floor(position)
         let value: Double
         switch settings.wave {
@@ -678,6 +731,34 @@ struct ToneTrace: View {
                 context.fill(Path(ellipseIn: dot), with: .color(.white))
             }
             context.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
-        }.frame(height: 51).accessibilityHidden(true)
+        }
+        .frame(height: 51)
+        .overlay {
+            if isLFO, !bypass, settings.syncMode == .grid, !reduceMotion, let studio {
+                cursor(studio, tint: tint)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    // Only the cursor refreshes. Sample the very same curve as the static
+    // trace. Random and Drift have illustrative contours, so show time alone.
+    private func cursor(_ studio: Studio, tint: Color) -> some View {
+        GeometryReader { geometry in
+            TimelineView(.animation(minimumInterval: 1 / 30)) { _ in
+                let beat = studio.gridBeat
+                let x = settings.rate.tracePosition(at: beat, wave: settings.wave)
+                let w = geometry.size.width, h = geometry.size.height - 8
+                ZStack {
+                    Rectangle().fill(tint.opacity(0.52)).frame(width: 1, height: h)
+                        .position(x: x * w, y: 4 + h / 2)
+                    if settings.wave != .random && settings.wave != .drift {
+                        Circle().fill(Color.pearl).frame(width: 6, height: 6)
+                            .shadow(color: tint, radius: 3)
+                            .position(x: x * w, y: 4 + (1 - wave(x)) * h)
+                    }
+                }
+            }
+        }.allowsHitTesting(false)
     }
 }
