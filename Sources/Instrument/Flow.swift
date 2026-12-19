@@ -168,6 +168,7 @@ struct FlowMeter {
     var latchedChord: [Int] = []
     var sustained: [Int] = []
     var upcoming: [FlowMotif.Note] = []
+    var grid: LatchedBeat?
 }
 
 /// Estimate the next occupied slot from recent rhythms, including alternating
@@ -260,12 +261,17 @@ struct FlowEngine {
         settings.tails ? (settings.style == .answer ? 2.5 : 1.1 + 0.75 * unit(settings.fill)) : 0
     }
 
+    var latchedBeat: LatchedBeat? {
+        guard settings.enabled && settings.latch && running && transport.anchor == nil else { return nil }
+        return pulse.grid
+    }
+
     func meter(at time: Double) -> FlowMeter {
         FlowMeter(
             bpm: bpm, confidence: pulse.confidence, beat: beat(at: time), time: time, running: running,
             latchedChord: settings.latch ? chord : [],
             sustained: settings.voice == .ambient ? voices.map { Int($0.hit.pitch) } : [],
-            upcoming: motif.plan)
+            upcoming: motif.plan, grid: latchedBeat)
     }
 
     private func beat(at time: Double) -> Double {
@@ -331,6 +337,30 @@ struct FlowEngine {
         let events = stop()
         resumeUntil = time + (2.8 - tailBeats) * 60 / bpm
         return events
+    }
+
+    /// Give a running latch the first bar of a new take, even if both
+    /// hands are up. Re-articulate at the new origin so the recorder sees
+    /// complete, balanced notes. Regular playback and seeks still reset.
+    mutating func enterTake(_ clock: FlowTransport, at time: Double) -> [BeatEvent] {
+        guard latchedBeat != nil, clock.anchor != nil else { return [] }
+        transport = clock
+        rhythm = FlowRhythm()
+        motif = FlowMotif()
+        dynamics = FlowDynamics()
+        music.beginPhrase()
+        bassAt = nil
+        responses = 0
+        lastOn = -.infinity
+        let position = beat(at: time)
+        nextStep = Int(floor(position * division)) + 1
+        music.harmonize(map, beat: position, held: [lead], chord: chord)
+        if settings.voice.isRhythm || settings.voice == .ambient {
+            opening = time + (settings.voice.isRhythm ? 0.003 : 0.035)
+        } else {
+            opening = settings.bass && settings.style != .answer && chord.isEmpty ? time + 0.058 : nil
+        }
+        return release { _ in true }
     }
 
     mutating func configure(_ new: FlowSettings, map: Keymap, transport: FlowTransport, at time: Double, setTempo: Bool = false)

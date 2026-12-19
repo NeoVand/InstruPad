@@ -384,7 +384,7 @@ void rsSet(RSynth *s, RSControls c) {
     if (s) s->queue.push({Action::Set, 0, 0, 0, {}, {
         clamp(c.master), clamp(c.tone), clamp(c.attack), clamp(c.release), clamp(c.vibrato),
         clamp(c.reverb), clamp(c.delay), clamp(c.feedback), clamp(c.compression), clamp(c.drive),
-        clamp(c.delaySeconds, .03f, 1.5f), clamp(c.chords), clamp(c.duet), clamp(c.bpm, 30, 300)}});
+        clamp(c.delaySeconds, .03f, 1.5f), clamp(c.chords), clamp(c.duet), clamp(c.bpm, 20, 300)}});
 }
 float rsPeak(RSynth *s) { return s ? s->meter.load(std::memory_order_relaxed) : 0; }
 float rsResonance(RSynth *s) { return s ? s->resonance.load(std::memory_order_relaxed) : 0; }

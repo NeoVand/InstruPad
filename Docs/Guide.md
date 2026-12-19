@@ -59,6 +59,8 @@ The [score and film generator](../Tests/InstrumentTests/DuetFilmTests.swift) use
 
 **Latch** keeps the accompaniment going through gaps. Tap **the grave key** (above Tab on a US keyboard), play a note and lift. A running groove keeps its pulse. A new groove starts at the tempo dial. If a loop is playing, it sets the beat. Tap **1–7** to leave a chord sounding in the accompaniment until you choose another. Passing notes stay free to play over it. Follow and After lift resume when you turn Latch off. **8** turns off the partner. **Esc** silences everything.
 
+**Keep a groove you just found.** Turn **Follow** on. Play a few steady beats, then press the grave key to latch. The arpeggiator and **Sync** motion now share Duet’s exact beat. Echo and the layers’ tempo-synced LFOs follow its speed. On an empty loop, arm with **R** and start a take with a note or **P**. The first bar begins on that attack, using the nearest whole BPM. A latched chord carries into the recording even with both hands up. Existing recordings, redo history and incoming MIDI clock keep their own tempo. Turning the dial while latched overrides the learned speed.
+
 Choose **Stillwater** for a soft upright piano. Press **8** or click **Duet** above the loop controls. Try D major pentatonic in Guided mode. Tap **H J K** on three evenly spaced beats. Hold **K** for two beats, then lift and leave a gap. Repeat the phrase, ending on **L**. On the trackpad, press **Return** and start near the middle. Move right to go higher or left to go lower.
 
 Your lead plays as soon as you touch. Open the **Partner** or **Synths** selector or press **0** to change players while keeping the beat. Mint marks show your own notes. During fast runs the other part leaves room for you.
@@ -203,7 +205,7 @@ The engine also reduces the grain distortion and high-frequency noise in the voi
 
 ## Play the motion LFO
 
-With Neural enabled and Discover closed, **V** cycles through three sources for trackpad notes. **Hand** follows each finger and uses Fade. **Hold** takes a rocking gesture and keeps its rhythm across fingers and lifts. Rock again to change it. The clock alone never starts a note. **Sync** follows a playing loop, then a live Duet, then the tempo dial. At 1× there is one cycle per beat. Try Sync with Pulse at 2×, or Hold with Pan at ½×.
+With Neural enabled and Discover closed, **V** cycles through three sources for trackpad notes. **Hand** follows each finger and uses Fade. **Hold** takes a rocking gesture and keeps its rhythm across fingers and lifts. Rock again to change it. The clock alone never starts a note. **Sync** follows a playing loop, then a latched Duet groove, then the tempo dial. At 1× there is one cycle per beat. Try Sync with Pulse at 2×, or Hold with Pan at ½×.
 
 Select **Hand** and press **U** and **Return**. In Guided or Snap, hold a note, then rock in place for a couple of cycles. Start with small strokes and gradually make them wider. Each finger has its own oscillator. Your rhythm sets the speed, the width of the stroke sets the depth and the oscillator fades smoothly when you stop. The default keeps finger vibrato off, so rocking leaves the scale pitch steady.
 

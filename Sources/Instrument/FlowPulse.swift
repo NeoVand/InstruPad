@@ -1,5 +1,18 @@
 import Foundation
 
+/// Stable phase reference for the players that join a latched Duet.
+/// An unlatched attack estimate stays private until the player commits it.
+struct LatchedBeat: Equatable {
+    let bpm: Double
+    let origin: Double
+
+    var transport: FlowTransport { FlowTransport(bpm: Int(bpm.rounded()), anchor: origin) }
+
+    func meter(at time: Double) -> FlowMeter {
+        FlowMeter(bpm: bpm, beat: (time - origin) * bpm / 60, time: time, running: true, grid: self)
+    }
+}
+
 /// A free-running clock steered by attacks. The player's notes never wait
 /// for the estimate. Only future accompaniment reads this clock.
 struct FlowPulse {
@@ -22,6 +35,13 @@ struct FlowPulse {
     private var history = [Attack]()
     private(set) var bpm = 96.0
     private(set) var confidence = 0.0
+
+    // Once frozen, phase is a constant offset and no correction is due.
+    // Using this fixed origin avoids re-rounding it at each contact frame.
+    var grid: LatchedBeat? {
+        guard let anchor, correction == 0 else { return nil }
+        return LatchedBeat(bpm: bpm, origin: anchor - phase * 60 / bpm)
+    }
 
     func beat(at time: Double) -> Double {
         guard let anchor else { return 0 }

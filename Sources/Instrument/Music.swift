@@ -136,12 +136,20 @@ struct Scene: Equatable, Codable {
         set { blend = newValue == .stack ? nil : newValue }
     }
 
+    static func delaySeconds(beats: Double, bpm: Double) -> Double {
+        min(1.5, max(0.03, beats * 60 / bpm))
+    }
+
     func parameters(bpm: Int, volume: Double) -> RSControls {
+        parameters(exactBPM: Double(bpm), volume: volume)
+    }
+
+    func parameters(exactBPM bpm: Double, volume: Double) -> RSControls {
         RSControls(
             master: Float(volume), tone: Float(tone), attack: Float(attack),
             release: Float(release), vibrato: Float(vibrato), reverb: Float(reverb),
             delay: Float(delay), feedback: Float(feedback), compression: Float(compression),
-            drive: Float(drive), delaySeconds: Float(min(1.5, delayBeats * 60 / Double(bpm))),
+            drive: Float(drive), delaySeconds: Float(Self.delaySeconds(beats: delayBeats, bpm: bpm)),
             chords: Float(Scene.chordTrim), duet: 0.60, bpm: Float(bpm))
     }
 

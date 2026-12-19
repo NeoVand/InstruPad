@@ -343,6 +343,7 @@ final class HandPipeline: @unchecked Sendable {
     private var arp = Arpeggiator()
     private var arpClock: DispatchSourceTimer?
     private var arpDeadline = 0.0
+    private var arpBeat: LatchedBeat?
     private var keys: [Hit] = []
     // The local instrument can free-run with no anchor. An idle MIDI
     // follower must keep sensing every contact but wait to generate notes.
@@ -400,13 +401,12 @@ final class HandPipeline: @unchecked Sendable {
             }
             if let seed { engine.serial = seed }
             engine.config = config
-            if !stop && arp.settings.enabled
-                && (old.layers != config.layers || (arp.settings.capturesPad && old.blend != config.blend))
-            {
-                refreshArp(at: now)
-            }
             if old.map != config.map && duet.settings.enabled {
                 refreshDuet(duet.settings)
+            }
+            if !stop {
+                followBeat(at: now, changed: old.layers != config.layers ||
+                    (arp.settings.capturesPad && old.blend != config.blend))
             }
             if !last.isEmpty
                 && (old.pitchHeld != config.pitchHeld || old.splitOctaves != config.splitOctaves
@@ -422,8 +422,8 @@ final class HandPipeline: @unchecked Sendable {
     }
 
     private var motionBeat: FlowMeter? {
-        guard engine.config.settings.lfoSource == .sync, duet.running, transport.anchor == nil else { return nil }
-        return duet.meter(at: processed)
+        guard engine.config.settings.lfoSource == .sync, !waitingForClock else { return nil }
+        return duet.latchedBeat?.meter(at: processed)
     }
 
     private func process(_ frame: [PadFinger], start: Double) {
@@ -433,10 +433,10 @@ final class HandPipeline: @unchecked Sendable {
         processed = max(processed, stamp > 0 ? stamp : lastInput)
         let events = engine.frame(frame, at: processed, duet: motionBeat)
         publish(events, at: start, contactsOnly: arp.settings.capturesPad)
-        if arp.settings.capturesPad { refreshArp(at: start) }
         if duet.settings.enabled {
             listen(at: start, repeating: events.contains(where: \.repeatAttack))
         }
+        followBeat(at: start, changed: arp.settings.capturesPad)
         if frame.isEmpty {
             cancelClock()
             return
@@ -477,7 +477,7 @@ final class HandPipeline: @unchecked Sendable {
         clock = nil
     }
 
-    private func settle() {
+    private func settle(keysChanged: Bool = false) {
         var resting = last
         for i in resting.indices {
             resting[i].velocityX = 0
@@ -486,13 +486,14 @@ final class HandPipeline: @unchecked Sendable {
         processed = max(processed, now)
         publish(engine.frame(resting, at: processed, duet: motionBeat), at: processed,
                 contactsOnly: arp.settings.capturesPad)
-        if arp.settings.capturesPad { refreshArp(at: now) }
         if duet.settings.enabled { listen(at: now) }
+        followBeat(at: now, changed: keysChanged || arp.settings.capturesPad)
     }
 
     // Stop/tempo notifications can originate inside the main thread's
     // recording callback. Publish to a later drain, never re-enter it.
-    func transportChanged(_ snapshot: FlowTransport, following: Bool, seek: Bool = false, setTempo: Bool = false) {
+    func transportChanged(_ snapshot: FlowTransport, following: Bool, seek: Bool = false,
+                          setTempo: Bool = false, firstTake: Bool = false) {
         q.async {
             self.transport = snapshot
             self.waitingForClock = following && snapshot.anchor == nil
@@ -503,8 +504,12 @@ final class HandPipeline: @unchecked Sendable {
                 self.stopDuet()
             }
             guard !self.waitingForClock else { return }
-            if self.arp.settings.enabled { self.refreshArp(at: self.now) }
+            if firstTake && !following && !seek {
+                let stamp = self.now
+                self.publish(self.duet.enterTake(snapshot, at: stamp), at: stamp)
+            }
             if self.duet.settings.enabled { self.refreshDuet(self.duet.settings, setTempo: setTempo) }
+            self.followBeat(at: self.now, changed: true)
         }
     }
 
@@ -514,6 +519,7 @@ final class HandPipeline: @unchecked Sendable {
             _ = engine.setKeys(keys)
             self.transport = transport
             refreshDuet(settings, map: map)
+            followBeat(at: now)
         }
         drain()
     }
@@ -522,10 +528,12 @@ final class HandPipeline: @unchecked Sendable {
         let stamp = now
         q.sync {
             self.keys = keys
-            if arp.settings.enabled { refreshArp(at: stamp) }
             if engine.setKeys(keys) && !last.isEmpty {
-                settle()
-            } else if duet.settings.enabled { listen(at: stamp) }
+                settle(keysChanged: true)
+            } else {
+                if duet.settings.enabled { listen(at: stamp) }
+                followBeat(at: stamp, changed: true)
+            }
         }
         drain()
     }
@@ -547,19 +555,31 @@ final class HandPipeline: @unchecked Sendable {
         drain()
     }
 
+    // Arp Hold may have no more contact events. Reconcile it even on a
+    // button edit, but never retime a held gate on ordinary sensor jitter.
+    private func followBeat(at stamp: Double, changed: Bool = false) {
+        guard arp.settings.enabled && (changed || arpBeat != duet.latchedBeat) else { return }
+        refreshArp(at: stamp)
+    }
+
     private func refreshArp(at stamp: Double, settings: ArpSettings? = nil) {
         // Permit routing and sound edits between Stop and Continue without
         // arming a gate from a resting pad frame or a new keyboard chord.
         guard !waitingForClock || settings != nil else { return }
         let mode = settings ?? arp.settings
         let input = waitingForClock ? [] : (mode.capturesPad ? keys + Array(engine.active.values) : keys)
-        let events = arp.update(mode, transport: transport, sources: input, layers: engine.config.layers,
-                                blend: engine.config.blend, at: stamp, serial: &engine.serial)
+        // A child clock must not feed back into FlowEngine.configure.
+        // An anchor there means a new external transport, which ends a latch.
+        arpBeat = waitingForClock ? nil : duet.latchedBeat
+        let events = arp.update(mode, transport: arpBeat?.transport ?? transport, exactBPM: arpBeat?.bpm,
+                                sources: input, layers: engine.config.layers, blend: engine.config.blend,
+                                at: stamp, serial: &engine.serial)
         publish(events, at: stamp, isArp: true)
         scheduleArp()
     }
 
     private func stopArp() {
+        arpBeat = nil
         guard arp.running || arpClock != nil else { return }
         let events = arp.stop()
         publish(events, at: now, isArp: true)
@@ -594,7 +614,10 @@ final class HandPipeline: @unchecked Sendable {
     }
 
     func cancelDuet() {
-        q.sync { stopDuet() }
+        q.sync {
+            stopDuet()
+            followBeat(at: now)
+        }
         drain()
     }
 
@@ -652,6 +675,7 @@ final class HandPipeline: @unchecked Sendable {
                 let stamp = self.now
                 let events = self.duet.advance(at: stamp, serial: &self.engine.serial)
                 self.publish(events, at: stamp, meter: self.duet.meter(at: stamp))
+                self.followBeat(at: stamp)
                 self.scheduleDuet()
             }
             duetClock = timer

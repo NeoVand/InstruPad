@@ -43,7 +43,7 @@ struct ArpPanel: View {
                 Etch("Arpeggiator", 12, 1.2)
                 KeyMark("⌥A", active: s.arp.enabled)
                 Spacer()
-                Text("\(s.loop.bpm) BPM").foregroundStyle(Color.moss).monospacedDigit()
+                Text("\(s.performanceTempo) BPM").foregroundStyle(Color.moss).monospacedDigit()
             }
             chart
             HStack(spacing: 2) {

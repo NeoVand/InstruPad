@@ -153,12 +153,12 @@ struct EffectsPanel: View {
                     ) {
                         ForEach(times.keys.sorted(), id: \.self) { key in
                             ChoiceRow(
-                                times[key] ?? "", String(format: "%.0f ms", 60000 * key / Double(s.loop.bpm)),
+                                times[key] ?? "", String(format: "%.0f ms", 1000 * Scene.delaySeconds(beats: key, bpm: s.liveBPM)),
                                 selected: key == s.scene.delayBeats
                             ) { s.scene.delayBeats = key }
                         }
                     }
-                    Text("\(Int(s.parameters.delaySeconds*1000)) ms").monospacedDigit()
+                    Text("\(Int((s.parameters.delaySeconds * 1000).rounded())) ms").monospacedDigit()
                         .font(.system(size: 13)).foregroundStyle(Color.muted).padding(.trailing, BankControl.inset)
                 }.frame(maxWidth: .infinity, alignment: .trailing)
             }

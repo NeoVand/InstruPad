@@ -65,8 +65,17 @@ enum InputID: Hashable {
         }
     }
     @ObservationIgnored var flowTrace = FlowTrace()
-    private var latchedTempo: Int?
-    var performanceTempo: Int { latchedTempo ?? loop.bpm }
+    private var latchedTempo: Double?
+    @ObservationIgnored private var appliedBPM: Double?
+    var liveBPM: Double { latchedTempo ?? Double(loop.bpm) }
+    var performanceTempo: Int { Int(liveBPM.rounded()) }
+
+    // Phase updates can arrive 24 times per quarter note. Only change
+    // the DSP clock when its speed actually moves.
+    private func syncTempo(_ learned: Double?) {
+        if latchedTempo != learned { latchedTempo = learned }
+        if appliedBPM != liveBPM { apply() }
+    }
     private var heldKeys: [Hit] {
         hits.compactMap { key, hit in
             if case .key = key { return hit }
@@ -235,8 +244,10 @@ enum InputID: Hashable {
     @ObservationIgnored private var pedaled: [Hit] = []
     @ObservationIgnored private var serial = 1000
     private var ptr: OpaquePointer { audio.synth.ptr }
-    var parameters: RSControls {
-        var result = scene.parameters(bpm: loop.bpm, volume: volume)
+    var parameters: RSControls { mix(at: liveBPM) }
+    var exportParameters: RSControls { mix(at: Double(loop.bpm)) }
+    private func mix(at bpm: Double) -> RSControls {
+        var result = scene.parameters(exactBPM: bpm, volume: volume)
         result.chords = Float(chordMix)
         result.duet = Float(flow.mix)
         if echoBypassed { result.delay = 0 }
@@ -258,9 +269,12 @@ enum InputID: Hashable {
             discovery = saved
         }
         player.onFrame = { [weak self] in self?.mirror($0, $1) }
+        loop.startTempo = { [weak self] in self?.latchedTempo.map { Int($0.rounded()) } }
         loop.onTransport = { [weak self] clock in
             guard let self else { return }
-            self.player.transportChanged(clock, following: self.loop.followsClock, seek: self.clockSeek)
+            self.syncTempo(nil)
+            self.player.transportChanged(clock, following: self.loop.followsClock, seek: self.clockSeek,
+                                         firstTake: self.loop.recording && self.loop.count == 0)
             self.midiClock.changed(clock)
         }
         midiClock.onFollow = { [weak self] enabled in
@@ -268,15 +282,14 @@ enum InputID: Hashable {
             // Switching routes while idle has no Looper start/stop callback.
             let stopping = enabled && self.loop.playing
             self.loop.followsClock = enabled
+            if enabled { self.syncTempo(nil) }
             if !stopping { self.player.transportChanged(self.loop.transport, following: enabled) }
         }
         midiClock.onBeat = { [weak self] beat in
             guard let self else { return }
-            let prior = self.loop.bpm
             self.clockSeek = beat.seek
             self.loop.follow(beat)
             self.clockSeek = false
-            if self.loop.bpm != prior { self.apply() }
         }
         midiClock.onStop = { [weak self] in
             self?.loop.stop()
@@ -468,7 +481,10 @@ enum InputID: Hashable {
         if starred { favorites.removeAll { $0 == scene } } else { favorites.append(scene) }
         UserDefaults.standard.set(try? JSONEncoder().encode(favorites), forKey: "sounds")
     }
-    func apply() { rsSet(ptr, parameters) }
+    func apply() {
+        appliedBPM = liveBPM
+        rsSet(ptr, parameters)
+    }
     func select(_ sound: Scene) {
         creatingDiscovery = false
         // Re-selecting a visible instrument is meaningful if the takes were
@@ -537,10 +553,10 @@ enum InputID: Hashable {
         if latchedTempo != nil && bpm == loop.bpm {
             // A learned tempo may be just one step from the dial. In that
             // case Looper's usual change observer won't send an update.
+            syncTempo(nil)
             player.transportChanged(loop.transport, following: loop.followsClock, setTempo: true)
         }
         loop.bpm = bpm
-        apply()
     }
     func togglePressure() {
         calibrationHint = nil
@@ -778,8 +794,8 @@ enum InputID: Hashable {
             }
             if let meter = batch.meter {
                 flowTrace.meter = meter
-                let held = flow.latch && meter.running && !loop.playing ? Int(meter.bpm.rounded()) : nil
-                if held != latchedTempo { latchedTempo = held }
+                let free = flow.enabled && flow.latch && !loop.playing && !loop.followsClock
+                syncTempo(free ? meter.grid?.bpm : nil)
             }
             for event in batch.events {
                 let hit = event.hit
@@ -894,7 +910,7 @@ enum InputID: Hashable {
         let score = loop.score
         let beats = loop.beats
         let bpm = loop.bpm
-        let settings = parameters
+        let settings = exportParameters
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 try Bounce.write(score, beats: beats, bpm: bpm, parameters: settings, to: url)

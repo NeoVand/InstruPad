@@ -237,7 +237,7 @@ enum MotionSource: String, Codable, CaseIterable {
         switch self {
         case .hand: return "Each finger sets its own rhythm. Fade controls how long it coasts."
         case .hold: return "Rock one finger to lead all touches. The rhythm carries across lifts until you leave Hold."
-        case .sync: return "At 1×, follow each beat of the loop, Duet or the tempo dial."
+        case .sync: return "At 1×, follow each beat of the loop, latched Duet or tempo dial."
         }
     }
 }
