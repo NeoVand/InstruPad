@@ -14,7 +14,7 @@ struct LearnButton: View {
 }
 
 enum Lesson: String, CaseIterable {
-    case touch = "Trackpad", keys = "Mac keys", layers = "Layers", sound = "Synths"
+    case touch = "Trackpad", keys = "Mac keys", strum = "Strum", layers = "Layers", sound = "Synths"
     case shape = "Filter & LFO", arp = "Arpeggiator", duet = "Duet", loop = "Loop"
     case discover = "Discover", midi = "MIDI & MPE", clock = "MIDI clock"
 
@@ -26,6 +26,7 @@ enum Lesson: String, CaseIterable {
         if s.discovering { return .discover }
         if s.loop.recording || s.loop.armed { return .loop }
         if s.arp.enabled { return .arp }
+        if s.keymap.mode == .strum { return .strum }
         return .touch
     }
 
@@ -33,6 +34,7 @@ enum Lesson: String, CaseIterable {
         switch self {
         case .touch: return "hand.point.up.left"
         case .keys: return "keyboard"
+        case .strum: return "guitars"
         case .layers: return "square.3.layers.3d"
         case .sound: return "slider.horizontal.3"
         case .shape: return "waveform.path"
@@ -49,6 +51,7 @@ enum Lesson: String, CaseIterable {
         switch self {
         case .touch: return "Find your first phrase"
         case .keys: return "Put chords under a melody"
+        case .strum: return "Brush the strings"
         case .layers: return "Move between three voices"
         case .sound: return "Make a sound your own"
         case .shape: return "Give a layer a pulse"
@@ -75,6 +78,12 @@ enum Lesson: String, CaseIterable {
                 ("1–7", "Hold 1 for four beats. Change to 4, then 5, then back to 1. Each number plays a chord."),
                 ("A S D", "With your other hand, play A, S, D, S over each chord. Try the same shape higher on F, G, H."),
                 ("/", "Show the key map while playing. Hold Space to sustain, or use Z and X to change octaves."),
+            ]
+        case .strum:
+            return [
+                ("⌥S", "Turn Strum on or off. In Perform, brush across a few notes. Move faster for a brighter attack."),
+                ("Height", "Play low on the pad for short notes. Move toward the top to let them ring. Each split row has its own range."),
+                ("1–7", "Hold a chord and sweep. Its notes ring together. Stop on a quieter passing note and it grows into a lead."),
             ]
         case .layers:
             return [
@@ -173,7 +182,7 @@ struct LearnGuide: View {
                                     Image(systemName: item.symbol).frame(width: 19)
                                     Text(item.rawValue).lineLimit(1)
                                     Spacer(minLength: 0)
-                                }.padding(.horizontal, 12).frame(height: 33)
+                                }.padding(.horizontal, 12).frame(height: 31)
                             }.buttonStyle(HardwareKey(lit: item == lesson, subtle: true))
                                 .accessibilityAddTraits(item == lesson ? .isSelected : [])
                         }
@@ -220,6 +229,24 @@ struct LearnGuide: View {
                     Label("Back", systemImage: "arrow.left").frame(width: 78, height: 30)
                 }.buttonStyle(HardwareKey(subtle: true)).disabled(index == 0)
                 Spacer()
+                if lesson == .strum && s.arp.capturesPad {
+                    Button { s.arp.source = .chords } label: {
+                        Label("Arp → Chords", systemImage: "keyboard").frame(width: 148, height: 30)
+                    }.buttonStyle(HardwareKey(subtle: true)).disabled(!s.mayAudition)
+                        .help("Move the arpeggiator to the number keys to free the surface for Strum")
+                    Spacer()
+                } else if lesson == .strum {
+                    Button {
+                        s.lessonAudio.stop()
+                        show = false
+                        s.toggleStrum()
+                    } label: {
+                        Label(s.keymap.mode == .strum ? "Leave Strum" : "Use Strum", systemImage: "guitars")
+                            .frame(width: 136, height: 30)
+                    }.buttonStyle(HardwareKey(lit: true)).disabled(!s.mayAudition)
+                        .help(s.mayAudition ? "Change the pitch mode and close this guide" : "Finish recording first")
+                    Spacer()
+                }
                 if lesson == .touch {
                     Button {
                         s.lessonAudio.stop()
@@ -266,6 +293,7 @@ private struct LessonDiagram: View {
             switch lesson {
             case .touch: LearnTouch(s: s)
             case .keys: keys
+            case .strum: LearnStrum(s: s)
             case .layers: layers
             case .sound: dials
             case .shape: filter

@@ -115,6 +115,9 @@ final class PanelPreviewTests: XCTestCase {
         let playing = LearnGuide(s: s, show: .constant(true), initial: .touch)
         try capture("lesson-touch", playing, studio: s, size: CGSize(width: 680, height: 500))
         s.lessonAudio.stop()
+        let selecting = LearnGuide(s: s, show: .constant(true), initial: .strum)
+        try capture("lesson-strum-arp", selecting, studio: s, size: CGSize(width: 680, height: 500))
+        s.arp = ArpSettings()
         for (index, lesson) in Lesson.allCases.enumerated() {
             let guide = LearnGuide(s: s, show: .constant(true), initial: lesson)
             try capture("lesson-\(index + 1)", guide, studio: s, size: CGSize(width: 680, height: 500))
