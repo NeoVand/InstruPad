@@ -13,14 +13,15 @@ struct PerformanceFile: Codable {
     let scene: Scene
     let map: Keymap
     let bpm, bars: Int
-    let master, chords: Double
+    private(set) var master: Double
+    let chords: Double
     let splitOctaves, echoBypassed: Bool
     let neural: NeuralSettings
-    let pressure: PressureCurve
-    let flow: FlowSettings
+    private(set) var pressure: PressureCurve
+    private(set) var flow: FlowSettings
     let arp: ArpSettings
-    let instruments: [PlaybackSound]
-    let takes: [[BeatEvent]]
+    private(set) var instruments: [PlaybackSound]
+    private(set) var takes: [[BeatEvent]]
 
     enum Failure: LocalizedError {
         case busy, tooLarge, unknown, version, setup, take(Int)
@@ -61,6 +62,35 @@ struct PerformanceFile: Codable {
         arp = studio.arp
         instruments = studio.loop.instruments
         takes = studio.loop.snapshot()
+    }
+
+    /// Keep the player's volume and touch fit. The lesson recordings carry
+    /// expressive note data already, so calibration only affects new input.
+    func forPractice(volume: Double, curve: PressureCurve, muteLead index: Int?) throws -> Self {
+        var copy = self
+        copy.master = volume
+        copy.pressure = curve
+        if let index {
+            guard takes.indices.contains(index) else { throw Failure.setup }
+            // Some leads share a take with left-hand chords. Keep the
+            // chords audible and append the intact melody as a muted strip.
+            let lead = takes[index].filter { $0.hit.playbackInput == .pad }
+            guard !lead.isEmpty else { throw Failure.setup }
+            if lead.count == takes[index].count {
+                copy.instruments[index].mix.muted = true
+            } else {
+                copy.takes[index].removeAll { $0.hit.playbackInput == .pad }
+                copy.takes.append(lead)
+                var voice = instruments[index]
+                voice.mix.muted = true
+                copy.instruments.append(voice)
+            }
+            // Recorded replies stay in the score. Don't trigger a second
+            // partner on top of them as the player fills in the melody.
+            copy.flow.enabled = false
+        }
+        try copy.validate()
+        return copy
     }
 
     /// current.loop keeps bars and takes at the top level for older versions.
