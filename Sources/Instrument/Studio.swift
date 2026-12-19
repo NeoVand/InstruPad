@@ -219,6 +219,8 @@ enum InputID: Hashable {
     var audioError: String?
     var favorites: [Scene] = []
     var exporting = false
+    var transferring = false
+    private(set) var previousPerformance: PerformanceFile?
     var pitchHeld = false { didSet { if pitchHeld != oldValue { configure() } } }
     var bendFree = false { didSet { if bendFree != oldValue { configure() } } }
     @ObservationIgnored var showGuide: () -> Void = {}
@@ -322,7 +324,7 @@ enum InputID: Hashable {
             loop.bars = saved.bars
             loop.revoice(keymap)
             loop.load(saved.takes, persist: false, instruments: instruments)
-            serial = max(serial, (saved.takes.flatMap { $0 }.map { abs($0.hit.id) }.max() ?? 0) + 2) & ~1
+            reserveVoices(saved.takes)
         }
         configure(seed: serial + 1)
         apply()
@@ -351,6 +353,42 @@ enum InputID: Hashable {
         #endif
         return URL.applicationSupportDirectory.appending(path: name + "/current.loop")
     }
+    private func reserveVoices(_ takes: [[BeatEvent]]) {
+        let highest = takes.lazy.joined().map { $0.hit.id }.max() ?? 0
+        serial = max(serial, highest + 2) & ~1
+    }
+
+    /// The incoming performance has already passed file validation. Recheck
+    /// recording here too, since a pass may have started during disk I/O.
+    @MainActor func restorePerformance(_ incoming: PerformanceFile) throws {
+        previousPerformance = try PerformanceFile(self)
+        capturing = false
+        panic()
+        if discovering { toggleDiscovery() }
+        showingKeys = false
+        showingPressure = false
+        synthSlot = nil
+        latchedTempo = nil
+        scene = incoming.scene
+        keymap = incoming.map
+        splitOctaves = incoming.splitOctaves
+        pressureCurve = incoming.pressure
+        neural = incoming.neural
+        echoBypassed = incoming.echoBypassed
+        volume = incoming.master
+        chordMix = incoming.chords
+        loop.bpm = incoming.bpm
+        loop.bars = incoming.bars
+        flow = incoming.flow
+        arp = incoming.arp
+        showingDuet = flow.enabled
+        loop.revoice(keymap)
+        reserveVoices(incoming.takes)
+        configure(seed: serial + 1)
+        apply()
+        loop.load(incoming.takes, instruments: incoming.instruments)
+    }
+
     func save() {
         let settings = Settings(
             scene: scene, map: keymap, volume: volume, raw: raw, tempo: loop.bpm, bars: loop.bars, mpe: mpe,

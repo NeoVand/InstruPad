@@ -65,6 +65,17 @@ struct PlaybackSound: Codable, Equatable {
     private var blend: LayerBlend? = nil
     var isOriginal: Bool { edits.isEmpty && blend == nil }
 
+    var isPlayable: Bool {
+        edits.allSatisfy { index, edit in
+            guard (0..<3).contains(index), (-2...2).contains(edit.octave ?? 0),
+                (0...1).contains(edit.gain ?? 0), (-1...1).contains(edit.pan ?? 0),
+                edit.replacement?.isPlayable ?? true, (edit.replacement?.gain ?? 0) <= 1 else { return false }
+            guard let tone = edit.tone else { return true }
+            return Scene.patches.indices.contains(tone.patch) && tone.voice.utf8.count <= 512
+                && (tone.design?.isPlayable ?? true)
+        }
+    }
+
     mutating func change(from old: Scene, to scene: Scene, replacing slots: Set<Int>) {
         if old.layerMode != scene.layerMode || slots.count == scene.layers.count {
             blend = scene.layerMode
