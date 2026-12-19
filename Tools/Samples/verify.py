@@ -31,7 +31,18 @@ def verify(folder):
             assert loops[(patch-4, note)] == (start, end), key
         loops[key] = (start, end)
     assert not expected, expected
-    print(f'{len(loops)} samples passed. Largest sustain tuning deviation {max(errors):.2f} cents.')
+    strikes = 0
+    for note in range(29, 86, 4):
+        for bank, length in [(18, 4.8), (19, .9)]:
+            path = folder/f'{bank}-{note}.wav'
+            rate, raw = wavfile.read(path)
+            assert rate == RATE and raw.shape == (round(RATE*length),) and raw.dtype == np.int16, path
+            x = raw.astype(float)/32768
+            assert np.max(abs(x)) <= .95 and .115 < np.std(x[:round(RATE*.35)]) < .125, path
+            assert abs(tune(x[:RATE], 440*2**((note-69)/12))) < .011, path
+            assert raw[-1] == 0, path
+            strikes += 1
+    print(f'{len(loops)} sustained and {strikes} piano samples passed. Largest sustain tuning deviation {max(errors):.2f} cents.')
 
 
 if __name__ == '__main__':
