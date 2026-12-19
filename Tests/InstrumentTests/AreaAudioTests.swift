@@ -5,9 +5,9 @@ import XCTest
 @testable import Instrument
 
 final class AreaAudioTests: XCTestCase {
-    /// Both passes feed the same area to the network. Only the additional
-    /// area blend changes, while pressure, pitch and position stay fixed.
-    private func render(mix: Double) throws -> (levels: [Double], sustained: [Double]) {
+    /// Hold pressure, pitch and position fixed. Change either the contact
+    /// area or the angle of an ellipse with constant area.
+    private func render(mix: Double, turn: Double? = nil) throws -> (levels: [Double], sustained: [Double]) {
         let synth = try XCTUnwrap(rsCreate(48_000))
         defer { rsDestroy(synth) }
         var controls = Scene.undertow.parameters(bpm: 96, volume: 0.74)
@@ -30,7 +30,8 @@ final class AreaAudioTests: XCTestCase {
         for frame in 0..<120 {
             let time = Double(frame) / 120
             let roll = unit((time - 0.25) / 0.4)
-            let shape = ContactFootprint(major: 7 + 10 * roll, minor: 5 + 7 * roll, angle: 1.1)
+            let shape = turn.map { ContactFootprint(major: 10, minor: 6, angle: 1.1 + $0 * roll) }
+                ?? ContactFootprint(major: 7 + 10 * roll, minor: 5 + 7 * roll, angle: 1.1)
             let finger = PadFinger(
                 id: 1, x: 0.5, y: 0.5, pressure: 0.65, area: unit(shape.major * shape.minor / 195),
                 timestamp: time, footprint: shape)
@@ -60,12 +61,13 @@ final class AreaAudioTests: XCTestCase {
         return (levels, sustained)
     }
 
-    func testFlatteningChangesSustainedSoundWithoutLevelDropOrRestrike() throws {
-        let base = try render(mix: 0)
-        let blend = try render(mix: 0.80)
+    private func compare(
+        _ gesture: String, _ base: (levels: [Double], sustained: [Double]),
+        _ blend: (levels: [Double], sustained: [Double]), levelLimit: Double, minimumDifference: Double
+    ) {
         let delta = zip(base.levels, blend.levels).map { abs($0 - $1) }.max()!
         XCTAssertGreaterThan(blend.levels.min()!, -55)
-        XCTAssertLessThan(delta, 3)
+        XCTAssertLessThan(delta, levelLimit)
 
         // Compare level-matched samples to exclude a simple gain change.
         func norm(_ samples: [Double]) -> Double { sqrt(samples.reduce(0) { $0 + $1 * $1 }) }
@@ -74,8 +76,17 @@ final class AreaAudioTests: XCTestCase {
         let difference = norm(zip(base.sustained, blend.sustained).map { $0 / a - $1 / b })
         print(
             String(
-                format: "Undertow area blend, %.1f%% normalized difference, %.2f dB max level change",
+                format: "Undertow \(gesture), %.1f%% normalized difference, %.2f dB max level change",
                 difference * 100, delta))
-        XCTAssertGreaterThan(difference, 0.03)
+        XCTAssertGreaterThan(difference, minimumDifference)
+    }
+
+    func testFlatteningChangesSustainedSoundWithoutLevelDropOrRestrike() throws {
+        try compare("area blend", render(mix: 0), render(mix: 0.80), levelLimit: 3, minimumDifference: 0.03)
+    }
+
+    func testTurnWithoutFlatteningChangesTheSustainedSpectrum() throws {
+        try compare("finger roll", render(mix: 0.8, turn: 0), render(mix: 0.8, turn: 0.5),
+                    levelLimit: 1.5, minimumDifference: 0.01)
     }
 }

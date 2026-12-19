@@ -174,8 +174,40 @@ struct ContactResponse {
     private var size = 0.0
     private var landing: Double?
     private var lastShape: Double?
+    private var rollOrigin: SIMD2<Double>?
+    private var calibratingUntil = 0.0
+    private var lastAxis = -Double.infinity
+    private(set) var roll = 0.0
     private(set) var footprint: ContactFootprint?
     private(set) var amount = 0.0
+
+    // A change in the ellipse's heading lets even one stationary fingertip
+    // explore the second profile. Either hand can roll in either direction.
+    private mutating func followRoll(anisotropy: Double, now: Double, step: Double) {
+        let length = hypot(direction.x, direction.y)
+        let confidence = min(anisotropy, length)
+        var target = 0.0
+        if confidence > 0.12 {
+            let axis = direction / length
+            if now - lastAxis > 0.055 { calibratingUntil = now + 0.040 }
+            lastAxis = now
+            if now < calibratingUntil || rollOrigin == nil { rollOrigin = axis }
+            if let origin = rollOrigin {
+                // A 4° dead zone absorbs normal contact jitter. The doubled
+                // angle takes the short way across the ±90° sensor seam.
+                let cosine = origin.x * axis.x + origin.y * axis.y
+                let turn = 0.5 * acos(min(1, max(-1, cosine)))
+                let t = unit((turn - 0.07) / 0.43)
+                target = 0.58 * t * t * (3 - 2 * t) * unit((confidence - 0.12) / 0.21)
+            }
+        } else if now - lastAxis < 0.055 {
+            return  // bridge short dropouts without chasing a circular ellipse
+        } else {
+            rollOrigin = nil
+        }
+        if roll != target { roll += (target - roll) * (1 - exp(-step / 0.032)) }
+        if roll < 0.0001 { roll = 0 }
+    }
 
     mutating func follow(_ f: PadFinger, now: Double, step: Double) {
         var product = 195 * unit(f.area)
@@ -185,6 +217,7 @@ struct ContactResponse {
             let axis = SIMD2(cos(2 * shape.angle), sin(2 * shape.angle)) * anisotropy
             let k = lastShape == nil ? 1 : 1 - exp(-step / 0.024)
             direction += (axis - direction) * k
+            followRoll(anisotropy: anisotropy, now: now, step: step)
             size += (product - size) * k
             let ratio = exp(hypot(direction.x, direction.y))
             footprint = ContactFootprint(
@@ -196,6 +229,7 @@ struct ContactResponse {
         } else {
             footprint = nil
             lastShape = nil
+            if rollOrigin != nil || roll > 0 { followRoll(anisotropy: 0, now: now, step: step) }
         }
         // Follow both absolute area and the change since this finger landed.
         // Use the unclipped product so a broad thumb can still articulate.
@@ -315,7 +349,8 @@ struct GestureModel {
                 for i in 0..<3 { input[21 + i] += (conditioning[i] - input[21 + i]) * 0.82 }
             }
             var v = NeuralTone.predict(input, depth: s.enabled ? s.depth : 0)
-            let blend = s.enabled && s.depth > 0 ? Float(contact.amount * s.areaMix) : 0
+            let mix = s.enabled && s.depth > 0 ? s.areaMix : 0
+            let blend = Float((contact.amount + (1 - contact.amount) * contact.roll) * mix)
             if blend > 0 {
                 // Ask the same network how this gesture would sound in the
                 // second profile. Blend its timbre on the existing voice.
@@ -325,11 +360,18 @@ struct GestureModel {
                 input[22] = Float(destination.1)
                 input[23] = Float(destination.2)
                 let other = NeuralTone.predict(input, depth: s.depth)
-                let energy = v[0]
-                let vibrato = v[5]
-                v += (other - v) * blend
-                v[0] = energy
-                v[5] = vibrato
+                let original = v
+                let difference = other - original
+                v += difference * blend
+                v[0] = original[0]
+                v[5] = original[5]
+                // Body and air also steer Rise, Morph and the click layers.
+                // Roll changes the spectrum without moving the layer gains.
+                if contact.roll > 0 {
+                    let area = Float(contact.amount * mix)
+                    v[3] = original[3] + difference[3] * area
+                    v[6] = original[6] + difference[6] * area
+                }
             }
             result[f.id] = NeuralTone(
                 values: v, speed: Float(speed), area: Float(f.area), deep: Float(f.deepPress),
