@@ -55,7 +55,7 @@ final class SynthVoiceTests: XCTestCase {
     }
 
     func testEveryFactoryRecipeSoundsWithoutSamplesOrEffects() throws {
-        XCTAssertGreaterThanOrEqual(SynthEngine.allCases.flatMap(\.recipes).count, 57)
+        XCTAssertGreaterThanOrEqual(SynthEngine.allCases.flatMap(\.recipes).count, 66)
         for engine in SynthEngine.allCases {
             XCTAssertFalse(engine.recipes.isEmpty, engine.title)
             for sound in engine.recipes {
@@ -69,6 +69,20 @@ final class SynthVoiceTests: XCTestCase {
                 XCTAssertTrue(audio.right.allSatisfy { abs($0) < 1 }, name)
             }
         }
+    }
+
+    func testSharedPulseIncludesEveryEngineOnTheGrid() throws {
+        let bank = try XCTUnwrap(SynthBank.collections.first { $0.title == "Shared pulse" })
+        XCTAssertEqual(bank.sounds.count, 6)
+        var voices = Set<SynthEngine>()
+        for scene in bank.sounds {
+            XCTAssertEqual(scene.layers.count, 3)
+            let synced = scene.layers.filter { $0.settings.syncMode == .grid && $0.settings.depth > 0 }
+            voices.formUnion(synced.compactMap(\.engine))
+            XCTAssertGreaterThanOrEqual(Set(synced.map { $0.settings.rate }).count, 2, scene.name)
+            XCTAssertEqual(try JSONDecoder().decode(Scene.self, from: JSONEncoder().encode(scene)), scene)
+        }
+        XCTAssertEqual(voices, Set(SynthEngine.allCases))
     }
 
     func testRecordedMacroMoveChangesHeldVoicesWithoutRestriking() throws {

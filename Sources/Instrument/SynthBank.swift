@@ -11,10 +11,10 @@ extension SynthEngine {
         func voice(_ name: String, _ a: Double, _ b: Double, _ c: Double, _ d: Double,
                    _ filter: ToneFilter, _ cutoff: Double, _ resonance: Double, _ sweep: Double,
                    _ wave: ModWave = .sine, _ target: ModTarget = .cutoff,
-                   _ depth: Double = 0, _ rate: ModRate = .half) -> SynthDesign {
+                   _ depth: Double = 0, _ rate: ModRate = .half, _ clock: ModSync? = nil) -> SynthDesign {
             SynthDesign(name: name, macros: [a,b,c,d].map { $0/100 }, filter: filter,
                         cutoff: cutoff/100, resonance: resonance/100, sweep: sweep/100,
-                        wave: wave, target: target, depth: depth/100, rate: rate)
+                        wave: wave, target: target, depth: depth/100, rate: rate, clock: clock)
         }
         return [
             .prism: [
@@ -23,7 +23,8 @@ extension SynthEngine {
                 voice("Slow Reese",25,11.111,89,67,.ladder,48,35,63,.sine,.cutoff,22,.bar),
                 voice("Cathedral",54,22.222,39,79,.low,67,11,42,.drift,.pan,20,.half),
                 voice("Low Strings",9,11.111,51,96,.low,57,13,49,.sine,.first,25,.twoBars),
-                voice("Plasma",67,55.556,21,40,.notch,56,57,77,.ramp,.cutoff,25,.dotted)
+                voice("Plasma",67,55.556,21,40,.notch,56,57,77,.ramp,.cutoff,25,.dotted),
+                voice("Low Light",21,11.111,24,29,.ladder,51,23,61,.duck,.level,59,.quarter,.grid)
             ],
             .electric: [
                 voice("Beach Bum",0,0,54,41,.low,77,6,62),
@@ -31,7 +32,8 @@ extension SynthEngine {
                 voice("Porcelain",5,7,39,94,.high,16,15,47,.triangle,.pan,25,.dotted),
                 voice("Bark",81,73,85,32,.ladder,65,17,74),
                 voice("Vibraphone",19,8,4,64,.low,80,18,50,.sine,.level,38,.triplet),
-                voice("Fuse",67,90,60,85,.notch,52,41,28,.drift,.first,24,.half)
+                voice("Fuse",67,90,60,85,.notch,52,41,28,.drift,.first,24,.half),
+                voice("Bell Buoy",29,26,38,90,.low,81,10,63,.sine,.pan,56,.bar,.grid)
             ],
             .organ: [
                 voice("Roundhouse",97,34,35,36,.low,61,9,52),
@@ -39,7 +41,8 @@ extension SynthEngine {
                 voice("Chapel",50,41,14,5,.low,78,11,50,.drift,.cutoff,13,.twoBars),
                 voice("Squeeze",26,15,24,80,.high,19,24,47),
                 voice("Spinning",74,18,92,85,.ladder,70,18,59,.sine,.fourth,27,.twoBars),
-                voice("Low Choir",41,83,55,9,.low,51,21,42,.duck,.level,33,.quarter)
+                voice("Low Choir",41,83,55,9,.low,51,21,42,.duck,.level,33,.quarter),
+                voice("Wings",19,16,39,45,.low,51,23,47,.triangle,.cutoff,56,.dotted,.grid)
             ],
             .wave: [
                 voice("Vowel",25,32,24,43,.low,75,13,44,.sine,.second,29,.bar),
@@ -50,7 +53,8 @@ extension SynthEngine {
                 voice("Lattice",12.5,48,12,17,.notch,66,50,36,.triangle,.cutoff,47,.bar),
                 voice("Drawn",87.5,37,44,32,.low,72,12,46,.sine,.second,23,.half),
                 voice("Overpass",62.5,54,12,18,.ladder,63,37,56,.duck,.cutoff,18,.quarter),
-                voice("Nacre",0,29,39,58,.low,66,15,35,.sine,.second,40,.twoBars)
+                voice("Nacre",0,29,39,58,.low,66,15,35,.sine,.second,40,.twoBars),
+                voice("Sun Dog",25,46,13,22,.low,72,9,48,.sine,.second,71,.twoBars,.grid)
             ],
             .axis: [
                 voice("Draemy",34.4,48.4,18.8,16.1,.low,71,14,42),
@@ -58,7 +62,8 @@ extension SynthEngine {
                 voice("Horsehair",66,32,84,23,.ladder,64,29,66,.drift,.third,19,.half),
                 voice("Satin Bow",14,74,12,50,.low,69,8,40,.sine,.pan,23,.bar),
                 voice("Fireflies",39,87.5,9,61,.notch,57,41,57,.sine,.first,37,.half),
-                voice("Pizzicato",72,13,52,8,.ladder,45,25,93)
+                voice("Pizzicato",72,13,52,8,.ladder,45,25,93),
+                voice("Cloud Ladder",24,51,25,11,.low,65,21,51,.triangle,.level,68,.half,.grid)
             ],
             .dissolve: [
                 voice("Gaussian",0,9,32.6,0,.low,79,8,52),
@@ -66,7 +71,8 @@ extension SynthEngine {
                 voice("Felt Bass",6,75,50,6,.ladder,46,16,70),
                 voice("Splinter",21,59,90,15,.notch,52,63,75,.triangle,.third,36,.dotted),
                 voice("Murmur",74,38,23,45,.band,49,30,59,.drift,.cutoff,13,.half),
-                voice("Compass",4,14,14,35,.low,77,11,50,.sine,.pan,65,.half)
+                voice("Compass",4,14,14,35,.low,77,11,50,.sine,.pan,65,.half),
+                voice("Soft Rain",31,32,36,24,.low,72,20,54,.random,.third,49,.skip,.grid)
             ],
             .sync: [
                 voice("Dielectric",14,9,100,19,.ladder,47,19,86),
@@ -74,7 +80,8 @@ extension SynthEngine {
                 voice("Rail Bass",6,82,11,1,.ladder,48,33,76,.duck,.level,25,.quarter),
                 voice("Sparrow",65,37,27,24,.low,71,15,29,.drift,.first,21,.quarter),
                 voice("Hot Wire",27,29,19,14,.ladder,72,35,47,.triangle,.first,46,.half),
-                voice("Chopper",46,65,4,9,.low,52,40,64,.pulse,.cutoff,34,.eighth)
+                voice("Chopper",46,65,4,9,.low,52,40,64,.pulse,.cutoff,34,.eighth),
+                voice("Kindling",27,22,41,6,.ladder,49,28,57,.pulse,.cutoff,43,.quarter,.grid)
             ],
             .simple: [
                 voice("Marigold",57,29,16,83,.ladder,60,24,48,.sine,.second,19,.bar),
@@ -82,7 +89,8 @@ extension SynthEngine {
                 voice("Oboe",87,81,19,25,.low,69,13,45,.drift,.second,15,.half),
                 voice("Mist Reed",66,61,74,66,.band,55,22,50,.drift,.cutoff,11,.bar),
                 voice("Sunken",0,1,7,14,.ladder,43,47,81,.duck,.cutoff,16,.eighth),
-                voice("Scatter",81,41,18,66,.low,61,39,54,.random,.second,58,.eighth)
+                voice("Scatter",81,41,18,66,.low,61,39,54,.random,.second,58,.eighth),
+                voice("Submarine",66,53,4,46,.ladder,42,29,62,.sine,.cutoff,38,.half,.grid)
             ],
             .band: [
                 voice("Bandpasser",42,42,68,59,.low,71,8,43),
@@ -90,7 +98,8 @@ extension SynthEngine {
                 voice("Membrane",66,85,12,36,.low,69,26,63,.sine,.first,33,.half),
                 voice("Mistral",79,14,81,74,.high,39,12,32,.triangle,.pan,47,.bar),
                 voice("Breathe",13,23,52,27,.low,57,15,46,.duck,.level,55,.dotted),
-                voice("Rainstick",64,66,7,93,.notch,53,50,61,.random,.first,62,.triplet)
+                voice("Rainstick",64,66,7,93,.notch,53,50,61,.random,.first,62,.triplet),
+                voice("Mirage",22,77,45,63,.low,68,11,36,.drift,.pan,76,.dotted,.grid)
             ]
         ]
     }()
@@ -184,6 +193,22 @@ enum SynthBank {
                 set("Carbon Copy",v(.prism,5,0.67),v(.wave,4,0.53,0.13),v(.electric,0,0.30,-0.16,0,.chords),.morph,55,7,30,20,22),
                 set("Signal Bloom",v(.band,2,0.71),v(.organ,4,0.51,-0.17),v(.wave,1,0.31,0.24),.rise,58,6,42,39,24),
                 set("Soda Glass",v(.organ,4,0.60),v(.electric,4,0.41,0.18),v(.simple,5,0.30,-0.14),.stack,56,5,29,25,21,0.5)
+            ]),
+            // Each voice listens to a different division of the same clock.
+            // A clean attack or unmodulated core keeps the softest touch clear.
+            Collection(title: "Shared pulse", symbol: "waveform.path", sounds: [
+                set("Moon Pool", v(.electric,6,0.71), v(.axis,6,0.35), v(.wave,9,0.19,0.09,1),
+                    .rise,57,5,53,48,18),
+                set("Wind Harp", v(.axis,6,0.70), v(.band,6,0.42), v(.electric,2,0.29,0.11,1),
+                    .stack,56,14,51,53,19),
+                set("Undercurrent", v(.simple,6,0.73,0,-1), v(.prism,6,0.44), v(.sync,6,0.29,-0.07,0,.melody),
+                    .rise,52,4,24,15,9,0.5),
+                set("Paper Lantern", v(.dissolve,6,0.69), v(.band,6,0.34,0,1), v(.organ,6,0.29,-0.13),
+                    .stack,62,6,39,31,23),
+                set("Shoreline", v(.wave,9,0.71), v(.organ,6,0.65), v(.band,6,0.40,0,0,.chords),
+                    .morph,54,24,61,48,17,1),
+                set("Night Ferry", v(.prism,6,0.62,0,-1), v(.sync,6,0.46), v(.electric,6,0.48),
+                    .stack,55,5,30,22,16)
             ])
         ]
     }()

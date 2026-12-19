@@ -8,7 +8,13 @@ import XCTest
 /// Identical input, factory Gentle dynamics, no normalization or prior loop tails.
 final class FirstTouchStudies: XCTestCase {
     func testLandingAndPhrase() throws {
-        guard ProcessInfo.processInfo.environment["PAD_FIRST_TOUCH"] == "1" else { return }
+        let mode = ProcessInfo.processInfo.environment["PAD_FIRST_TOUCH"]
+        if mode == "grid" {
+            let bank = try XCTUnwrap(SynthBank.collections.first { $0.title == "Shared pulse" })
+            for scene in bank.sounds { try render(scene) }
+            return
+        }
+        guard mode == "1" else { return }
         let names = ["Silk", "Draemy", "Worn Felt", "Sunbreak", "Daybreak", "Morning Glass"]
         for name in names {
             try render(XCTUnwrap(Scene.library.first { $0.name == name }))

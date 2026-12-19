@@ -11,9 +11,23 @@ final class PanelPreviewTests: XCTestCase {
         _ = NSApplication.shared
         let s = Studio()
         s.loop.onSave = {}
+        let librarySize = CGSize(width: 548, height: 406)
+        let first = try XCTUnwrap(SynthBank.scenes.first)
         s.favorites = Array(SynthBank.scenes.suffix(3))
-        s.select(try XCTUnwrap(SynthBank.scenes.first))
-        try capture("library", SoundLibraryPanel(s: s), studio: s, size: CGSize(width: 548, height: 406))
+        s.select(first)
+        try capture("library", SoundLibraryPanel(s: s), studio: s, size: librarySize)
+        let pulse = try XCTUnwrap(SynthBank.collections.last?.sounds.first)
+        s.select(pulse)
+        XCTAssertFalse(s.starred, "A saved sound opens Saved rather than its factory bank")
+        try capture("library-grid", SoundLibraryPanel(s: s), studio: s, size: librarySize)
+        var named = pulse
+        named.name = "Morning Light Across the Pacific"
+        XCTAssertEqual(named.name.count, 32)
+        s.favorites.append(named)
+        s.select(named)
+        try capture("library-saved", SoundLibraryPanel(s: s), studio: s, size: librarySize)
+        s.favorites.removeLast()
+        s.select(first)
 
         s.loop.load([Bounce.demo])
         try s.restorePerformance(PerformanceFile(s))

@@ -47,16 +47,25 @@ struct SoundLibraryPanel: View {
         }
     }
 
+    private var sharedPulse: Bool {
+        group >= 0 && sounds.allSatisfy { sound in
+            sound.layers.contains { layer in
+                guard layer.enabled, let design = layer.design else { return false }
+                return design.syncMode == .grid && design.depth > 0
+            }
+        }
+    }
+
     private func category(_ value: Int, _ title: String, _ icon: String) -> some View {
         Button { group = value } label: {
             HStack(spacing: 8) {
                 Image(systemName: icon).font(.system(size: 13)).frame(width: 19)
-                Text(title)
+                Text(title).lineLimit(1).minimumScaleFactor(0.92)
                 Spacer(minLength: 0)
-            }.padding(.horizontal, 9).frame(height: 33)
+            }.padding(.horizontal, 9).frame(height: 30)
                 .background(Color.moss.opacity(value == group ? 0.13 : 0), in: RoundedRectangle(cornerRadius: 9))
                 .foregroundStyle(value == group ? Color.moss : .pearl).contentShape(Rectangle())
-        }.accessibilityAddTraits(value == group ? .isSelected : [])
+        }.accessibilityLabel(title).accessibilityAddTraits(value == group ? .isSelected : [])
     }
 
     private func save() {
@@ -81,6 +90,12 @@ struct SoundLibraryPanel: View {
                     Button("Save", action: save).foregroundStyle(Color.moss).disabled(!s.canNameSound(title))
                 } else {
                     Etch("Sounds", 12, 1.4)
+                    if sharedPulse {
+                        Text("Grid LFOs · \(s.performanceTempo) BPM")
+                            .font(.system(size: 12, weight: .medium, design: .rounded)).monospacedDigit()
+                            .foregroundStyle(Color.muted)
+                            .accessibilityLabel("Layer LFOs share the beat at \(s.performanceTempo) beats per minute")
+                    }
                     Spacer()
                     Button { dismiss(); s.toggleDiscovery() } label: {
                         Label(s.discovering ? "Close Discover" : "Discover", systemImage: "sparkles")
@@ -93,7 +108,7 @@ struct SoundLibraryPanel: View {
             }.padding(.horizontal, 6).frame(height: 31)
             Divider()
             HStack(alignment: .top, spacing: 12) {
-                VStack(spacing: 3) {
+                VStack(spacing: 2) {
                     ForEach(SynthBank.collections.indices, id: \.self) { i in
                         let bank = SynthBank.collections[i]
                         category(i, bank.title, bank.symbol)
@@ -114,8 +129,10 @@ struct SoundLibraryPanel: View {
                         }
                         ForEach(bank.indices, id: \.self) { i in
                             let sound = bank[i]
-                            ChoiceRow(sound.name, sound.layers.filter(\.enabled).map(\.name).joined(separator: " · "),
-                                      selected: s.scene == sound, compact: bank.count >= 7) { s.select(sound) }
+                            let voices = sound.layers.filter(\.enabled).map(\.name).joined(separator: " · ")
+                            ChoiceRow(sound.name, voices, selected: s.scene == sound, compact: bank.count >= 7) {
+                                s.select(sound)
+                            }.minimumScaleFactor(0.9).help("\(sound.name)\n\(voices)")
                         }
                     }.frame(maxWidth: .infinity, alignment: .topLeading)
                 }.id(group).lineLimit(1)
