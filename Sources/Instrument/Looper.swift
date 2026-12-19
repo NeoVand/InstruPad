@@ -196,6 +196,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     }
     @ObservationIgnored var onSave: () -> Void = {}
     @ObservationIgnored var onTransport: (FlowTransport) -> Void = { _ in }
+    @ObservationIgnored var startTempo: () -> Int? = { nil }
     var transport: FlowTransport { FlowTransport(bpm: bpm, anchor: playing ? anchor : nil) }
     var position: Double { playing || paused ? current.truncatingRemainder(dividingBy: Double(beats)) : 0 }
     // The transport buttons can arrive between two timer callbacks. Read
@@ -233,8 +234,6 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         let stamp = time ?? now
         let starts = event.repeatAttack && held[event.hit.id] == nil
         if armed && !playing && !followsClock && event.hit.flowPart == nil && (event.kind == .on || starts) {
-            armed = false
-            recording = true
             play(at: stamp)
         }
         // A voice on the downbeat may reach the recorder just before its
@@ -258,7 +257,26 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
 
     func play(at time: Double? = nil) {
         guard !playing && !followsClock else { return }
-        start(at: time ?? now, beat: paused ? current : 0)
+        let stamp = time ?? now
+        // The first played note and an explicit Play share this downbeat.
+        // While armed the player can still change or cancel Duet's latch.
+        // Check the underlying history because canRedo is false while armed.
+        if armed && !paused && takes.isEmpty && undone.isEmpty,
+            let tempo = startTempo(), (20...300).contains(tempo)
+        {
+            setClockTempo(tempo)
+        }
+        start(at: stamp, beat: paused ? current : 0)
+    }
+
+    // Publish tempo and beat origin together. A separate tempo notification
+    // would briefly retime the live players before the start or seek.
+    @discardableResult private func setClockTempo(_ value: Int) -> Bool {
+        guard value != bpm else { return false }
+        clockEdit = true
+        defer { clockEdit = false }
+        bpm = value
+        return true
     }
 
     /// Only Start, Continue and Song Position seek. Ordinary F8 clock
@@ -273,13 +291,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             }
             silence()
         }
-        let tempo = Int(beat.bpm.rounded())
-        let changed = tempo != bpm
-        if changed {
-            clockEdit = true
-            bpm = tempo
-            clockEdit = false
-        }
+        let changed = setClockTempo(Int(beat.bpm.rounded()))
         if seek {
             start(at: beat.time, beat: beat.position)
         } else {
