@@ -66,6 +66,11 @@ extension FlowVoice {
         case .crystal: return "diamond"
         case .wood: return "tree.fill"
         case .string: return "guitars"
+        case .tines: return "tuningfork"
+        case .chamber: return "music.note.list"
+        case .rotor: return "fanblades"
+        case .orbit: return "circle.hexagongrid"
+        case .ember: return "flame"
         }
     }
 }
@@ -114,10 +119,24 @@ struct FlowPanel: View {
                         .frame(width: size + 4).help("Set the level of the Duet part")
                 }.frame(maxHeight: .infinity)
                 HStack(spacing: 7) {
-                    Etch("Partner", 11, 1.2)
+                    PanelPicker(name: "Duet partner", value: s.flow.voice.rawValue) {
+                        HStack(spacing: 5) {
+                            Etch(s.flow.voice.isSynth ? "Synths" : "Partner", 11, 1)
+                            Image(systemName: "chevron.down").font(.system(size: 10))
+                        }.frame(height: 27).foregroundStyle(Color.moss)
+                    } choices: {
+                        ForEach([true, false], id: \.self) { synths in
+                            Etch(synths ? "Synths" : "Originals", 11, 1.1)
+                                .padding(.leading, 10).padding(.top, 6)
+                            ForEach(FlowVoice.allCases.filter { $0.isSynth == synths }, id: \.self) { voice in
+                                ChoiceRow(voice.rawValue, voice.hint, selected: voice == s.flow.voice,
+                                          symbol: voice.symbol) { s.flow.voice = voice }
+                            }
+                        }
+                    }.help("All Duet partners including synths    0")
                     KeyMark("0")
                     HStack(spacing: 1) {
-                        ForEach(FlowVoice.allCases, id: \.self) { voice in
+                        ForEach(FlowVoice.allCases.filter { $0.isSynth == s.flow.voice.isSynth }, id: \.self) { voice in
                             PartnerKey(voice: voice, selection: $s.flow.voice)
                         }
                     }.padding(2)

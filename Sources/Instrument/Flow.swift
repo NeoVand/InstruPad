@@ -32,6 +32,18 @@ enum FlowVoice: String, Codable, CaseIterable {
     case crystal = "Crystal"
     case wood = "Wood"
     case string = "String"
+    case tines = "Tines"
+    case chamber = "Chamber"
+    case rotor = "Rotor"
+    case orbit = "Orbit"
+    case ember = "Ember"
+
+    var isSynth: Bool {
+        switch self {
+        case .tines, .chamber, .rotor, .orbit, .ember: return true
+        default: return false
+        }
+    }
 
     var isRhythm: Bool { self == .drums || self == .percussion }
 
@@ -44,6 +56,11 @@ enum FlowVoice: String, Codable, CaseIterable {
         case .crystal: return "Celeste over a soft halo"
         case .wood: return "Marimba and plucked strings"
         case .string: return "Plucked koto and bowed cello"
+        case .tines: return "Warm electric piano with quiet inner chord voices"
+        case .chamber: return "Bowed harmonies that lean into long phrases"
+        case .rotor: return "Wide rotating organ and a soft second manual"
+        case .orbit: return "Wavetable bells moving between the speakers"
+        case .ember: return "Short, filtered pulses and a syncopated low end"
         }
     }
 
@@ -70,6 +87,8 @@ enum FlowVoice: String, Codable, CaseIterable {
             case .cascade: return "A high shimmer above sustained harmony"
             case .answer: return "Lift to leave a wash of harmony"
             }
+        case .tines, .chamber, .rotor, .orbit, .ember:
+            return style == .answer ? "Lift your fingers to hear a reply from " + rawValue : hint
         default: return style.hint
         }
     }
@@ -80,6 +99,7 @@ enum FlowVoice: String, Codable, CaseIterable {
         case .wood: return [Layer(5, gain * 0.58, pan: -0.08), Layer(3, gain * 0.27, pan: 0.06)]
         case .crystal: return [Layer(0, gain * 0.30, pan: -0.07), Layer(10, gain * 0.25, pan: 0.08)]
         case .string: return [Layer(14, gain * 0.56, pan: -0.10), Layer(3, gain * 0.21, pan: 0.10)]
+        case .tines, .chamber, .rotor, .orbit, .ember: return synthLayers(bass: true, gain: gain, pan: -0.04)
         default: return []
         }
     }
@@ -91,6 +111,7 @@ enum FlowVoice: String, Codable, CaseIterable {
         case .wood: return [Layer(5, 0.53 * gain, pan: pan), Layer(3, 0.20 * gain, pan: -pan)]
         case .ambient: return [Layer(4, 0.60 * gain, pan: pan)]
         case .drums, .percussion: return []
+        case .tines, .chamber, .rotor, .orbit, .ember: return synthLayers(bass: false, gain: gain, pan: pan)
         case .string: return [Layer(3, 0.40 * gain, pan: pan), Layer(14, 0.29 * gain, pan: -pan)]
         }
     }
@@ -202,6 +223,7 @@ struct FlowEngine {
     private var pulse = FlowPulse()
     private var rhythm = FlowRhythm()
     private var music = FlowHarmony()
+    private var dynamics = FlowDynamics()
     private var map = Keymap()
     private var voices = [Voice]()
     private var held = [Int]()
@@ -259,7 +281,8 @@ struct FlowEngine {
             return beat + (lag + lean) * bpm / 60
         }
         let seconds = slot == 0 ? 0.028 : (slot < 3 ? 0 : (slot.isMultiple(of: 2) ? 0.006 : 0.013))
-        return beat + seconds * bpm / 60
+        let offset = settings.voice.isSynth ? dynamics.lag(beat: beat, style: settings.style) : 0
+        return beat + seconds * bpm / 60 + offset
     }
 
     /// Solve only as far as the next attack, gate or tail. Phase correction
@@ -402,6 +425,7 @@ struct FlowEngine {
                 pulse = FlowPulse()
                 rhythm = FlowRhythm()
                 music.beginPhrase()
+                dynamics = FlowDynamics()
                 previousAttack = -Double.infinity
                 lastOn = -Double.infinity
                 busy = 0
@@ -419,7 +443,10 @@ struct FlowEngine {
         }
         if newStrike {
             let onset = beat(at: time)
-            if !settings.latch { rhythm.hear(at: onset) }
+            if !settings.latch {
+                rhythm.hear(at: onset)
+                dynamics.hear(beat: onset, strength: primary.touch?.level ?? primary.pressure)
+            }
             // If the free-running grid arrived a little before the hand,
             // catch the new bar with the player instead of waiting a beat.
             if settings.voice.isRhythm || settings.voice == .ambient {
@@ -631,22 +658,38 @@ struct FlowEngine {
         // Pressure drives gain. Don't cube the gesture by also driving
         // velocity and force over their full ranges on every subdivision.
         let registerGain = !chord.isEmpty && pitch > lead ? 0.66 : 1.0
-        let gain = unit(settings.mix) * level * (bass ? 0.93 : 1.02) * registerGain
+        let partner = settings.voice
+        let shape = partner.isSynth ? dynamics.accent(beat: beat, bass: bass, answering: answering) : 1
+        let gain = unit(settings.mix) * level * (bass ? 0.93 : 1.02) * registerGain * shape
         let pan = max(-0.24, min(0.24, Double(pitch - 58) * 0.009))
-        let layers =
-            bass
-            ? settings.voice.bassLayers(gain: gain)
-            : settings.voice.layers(gain: gain, pan: pan)
+        let double = !bass && partner.harmonizes && !answering && style != .cascade && downbeat
+            && slot.isMultiple(of: 2 * Int(division)) && density > 0.42 && gap > 0.72 && busy < 0.42
+        let harmony = double ? music.companion(to: pitch, lead: lead,
+            occupied: held + voices.map { Int($0.hit.pitch) }, below: partner != .rotor) : nil
+        let trim = harmony == nil ? gain : 0.86 * gain
+        let layers = bass ? partner.bassLayers(gain: trim) : partner.layers(gain: trim, pan: pan)
         let lane = (0..<map.count).min { abs(map.pitch($0) - pitch) < abs(map.pitch($1) - pitch) } ?? 0
         serial += 2
         let hit = Hit(
             id: serial, pitch: Double(pitch), velocity: 0.37 + 0.26 * level,
             pressure: 0.40 + 0.15 * level, slide: bass ? 0.25 : 0.26 + 0.24 * height, x: map.center(lane),
             layers: layers, source: map, input: .chords, flowPart: part, flowMix: settings.mix)
-        voices.append(Voice(hit: hit, end: beat + gate))
+        voices.append(Voice(hit: hit, end: beat + partner.duration(gate, bass: bass)))
         lastOn = time
         if answering { responses += 1 }
         events.append(BeatEvent(beat: 0, kind: .on, hit: hit))
+        if let harmony {
+            serial += 2
+            var inner = hit
+            inner.id = serial
+            inner.pitch = Double(harmony)
+            inner.velocity *= 0.86
+            let lane = (0..<map.count).min { abs(map.pitch($0) - harmony) < abs(map.pitch($1) - harmony) } ?? 0
+            inner.x = map.center(lane)
+            inner.layers = partner.layers(gain: trim * 0.57, pan: -pan + 0.11)
+            voices.append(Voice(hit: inner, end: beat + 0.87 * gate))
+            events.append(BeatEvent(beat: 0, kind: .on, hit: inner))
+        }
         return events
     }
 

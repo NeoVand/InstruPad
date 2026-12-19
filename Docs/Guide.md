@@ -6,6 +6,20 @@
 
 Open the app in Finder or run `open dist/InstruPad.app` after [building](#build). **⌘Q** saves and quits. **⌘R** or **InstruPad → Restart InstruPad** saves, quits and reopens the app. You can check the running version in the InstruPad menu.
 
+## Explore the 3.5 preview
+
+Open the **graduation cap** or press **?**. Eleven illustrated lessons cover first notes through MIDI sync. Start with the [Low Sun walkthrough](../Docs/Video/LowSun.mp4) to hear the new voices together.
+
+**Build a sound.** Click the big instrument name, then choose **Electric keys → Beach Bum**. The sound browser switches the whole mix. Clicking an individual layer name changes just that part. There are 57 new recipes across Twin Prism, E Piano, Organ, Wavetable, Axis, Dissolve, Hard Sync, Simple and Bandpasser. These native models adapt the OP-XY Agent synthesis approach for per-note expression. The 16 original performances are under **Originals**.
+
+**Play the knobs.** Click the slider icon beside the layer meter or press **⌥1–3**. The center of the instrument shows that layer’s controls. Hold a key while changing **Punch** and **Tine** on the piano, **Rotor** and **Speed** on the organ, or **Stack** on Axis. The original voices have Filter and LFO pages. Choose **Full edit** for Listen, Before, Vary, Revert and Copy to. Use **Save as…** in the top browser to give the three-layer mix a new name. Recover the entire sound from Saved, or borrow just one voice from the layer browser’s Saved tab.
+
+**Turn movement into tone.** On the Filter page, lower Cutoff and turn Sweep clockwise past the middle. The attack brightens and then settles. Try Ladder for a stronger low-pass slope or Notch to carve out a narrow band. On the LFO page choose a shape, a tempo division, a target and an amount. Try Triangle → Position on Vowel over one bar. Each note starts its own oscillator at the loop tempo. The separate Motion LFO still follows your hand or the shared beat.
+
+**Use both hands.** Turn on **Arp** with **⌥A**, hold **1** and play above it with the trackpad. The arrow beside Arp opens pattern, style, rate, octaves, gate, swing, spread and glide. Choose **Touch** for a single-finger harmony in your scale. Disable harmony to supply all the pitches yourself. **Hold** remembers the grip until you play another or switch it off. **Esc** releases it. The recorder keeps the individual notes. Playing the take does not run them through Arp a second time.
+
+**Stay in Perform.** Press **⌥1–3** to jump straight to a layer and use **← →** to choose a control and **↓ ↑** to change it. Press **Tab** to leave the live controls. **Tab** also opens them from scratch. **−** and **=** change groups, including Arpeggio. **… → Haptic guides** adds optional tactile landmarks for roots or settled pitches. Try gently rolling an elongated fingertip with Enhanced input enabled to hear Area Blend change. See [trackpad notes](TrackpadResearch.md) for hardware constraints.
+
 ## Play Silk
 
 Choose **Silk**, turn **Duet** off and press **Return**. Try a short tap on the middle D in D major pentatonic. Brush two lanes right and let the F♯ ring. Each crossing in Guided mode plucks a new string. Stay in the lane and lean in or rock gently to bring a bow into the sound. Lighten your touch to hear the string ring out.
@@ -28,7 +42,7 @@ Vertical motion still controls tone across the full pad. Hold **B** to sweep thr
 
 Choose **Stillwater** for a soft upright piano. Press **8** or click **Duet** above the loop controls. Try D major pentatonic in Guided mode. Tap **H J K** on three evenly spaced beats. Hold **K** for two beats, then lift and leave a gap. Repeat the phrase, ending on **L**. On the trackpad, press **Return** and start near the middle. Move right to go higher or left to go lower.
 
-Your lead plays as soon as you touch. In the 3.1 preview, click a **Partner** or press **0** to change players while keeping the beat. Mint marks show your own notes. During fast runs the other part leaves room for you.
+Your lead plays as soon as you touch. Open the **Partner** or **Synths** selector or press **0** to change players while keeping the beat. Mint marks show your own notes. During fast runs the other part leaves room for you.
 
 | Partner | What to listen for |
 | --- | --- |
@@ -36,8 +50,10 @@ Your lead plays as soon as you touch. In the 3.1 preview, click a **Partner** or
 | **Percussion** | Pick **Sway** and play in threes. A hand drum, wood taps and shaker trade accents. Coral dots show the three drum lanes. Both kits use internal percussion sounds and send no pitched MPE notes. |
 | **Ambient** | Hold a note over **1 → 6 → 3 → 7**. The violet voices sustain common tones. Try **Sway** for a slow pulse or **Answer** for a swell in the silence after a phrase. |
 | **Felt · Crystal · Wood · String** | Gold notes show the pitched part. Choose upright piano, celeste, marimba or plucked and bowed strings. Move up the glass to invite a higher, busier part. Each player brings its own bass. |
+| **Tines · Chamber · Rotor** | Let a high note breathe over a slow downbeat with Fill above half. Duet can add a quieter third or sixth inside a chord when there’s space. It checks both your held notes and its own sounding voices. |
+| **Orbit · Ember** | Listen for glassy wavetable bells or short syncopated pulses. Play a few eighth notes just behind the beat and listen for the reply to lean back. The downbeat stays fixed. |
 
-Try the same eight bars with all seven partners using the [E minor study](../Sources/Instrument/EnsembleStudy.swift). After building the direct edition, run `dist/InstruPad.app/Contents/MacOS/InstruPad --render-band Drums.wav --voice Drums --style Ripple --chords`. Replace Drums and Ripple with any partner and style from the panel. Add `--solo` to hear just the partner.
+Try the same eight bars with all twelve partners using the [E minor study](../Sources/Instrument/EnsembleStudy.swift). After building the direct edition, run `dist/InstruPad.app/Contents/MacOS/InstruPad --render-band Drums.wav --voice Drums --style Ripple --chords`. Replace Drums and Ripple with any partner and style from the panel. Add `--solo` to hear just the partner.
 
 Try **Felt** with **Ripple** in D major pentatonic. Hold **1** and play **H J K**, letting **K** ring. Repeat that melody while holding **5**, then **4**, then **1** again. Duet picks notes from the chord you hold and leaves out its own bass. If the lower notes are already occupied it can play a quieter chord tone above you. Release the number key while playing to return to automatic harmony. A recorded loop sets the beat but its chords don’t steer live Duet.
 
@@ -282,6 +298,8 @@ Gesture time covers the performance queue, neural prediction and synth submissio
 | V / = / − | In Discover, play the comparison phrase, like or dislike. Repeat to stop or undo. |
 | A S D F G H J K L ; ’ | The 11 displayed notes, using physical US home-row positions. |
 | 1 through 7 | In-scale chords. Each new voicing considers the preceding chord. |
+| ⌥A | Switch Arp on or off. |
+| ⌥1 / ⌥2 / ⌥3 | Open the synth controls for A, B or C. |
 | 8 / 9 / 0 | Toggle Duet, cycle styles or change partner. With the pressure editor open, 0 resets the curve. |
 | ⌥↓ / ⌥↑ | Lower or raise the Chords fader. |
 | − / = | Reduce or increase Fill in Duet when Discover is closed. |
@@ -325,6 +343,10 @@ Each recorded gesture retains its original pitch and key. Changing to a scale of
 - The loop-length menu chooses 1, 2, 4, 8 or 16 bars of 4/4 before recording. The current session and loop are restored on relaunch. The app keeps one working loop under ~/Library/Application Support/InstruPad. Export before clearing it. Effects are global and also shape existing takes.
 
 ## MIDI and touch hardware
+
+In **… → MIDI clock**, select one direction for this session. Choose **Send clock to** for a device or the virtual InstruPad Clock output. Start Play or Record. With Send active the empty transport can clock another instrument, even with no takes. Choose **Follow clock from** to sync the loop to a device or virtual input. Arm with **R** before starting the external transport. Start, Continue, Song Position and Stop steer playback. Losing clock for half a second stops the transport. Send Start or Continue to rejoin. Use **Refresh MIDI ports** after plugging in a device.
+
+Clock is independent of the MPE notes below. Avoid routing a DAW’s output back to its own input. The new sync controls do not map external controller knobs.
 
 Click **MPE** to expose **InstruPad MPE** as a virtual Core MIDI source. Enable it as an MPE input in the receiving application. Select the lower zone with 48-semitone member bend range. Channel 1 manages the zone, and channels 2–16 rotate through live notes carrying individual pitch bend, channel pressure and CC74. Use the top-right menu to resend configuration after attaching a receiver. Turn down the local master to hear just the receiving instrument. The virtual source sends live gestures once each, independent of the number of internal layers. Loop playback stays local.
 

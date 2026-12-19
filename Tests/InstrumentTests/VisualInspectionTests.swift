@@ -30,6 +30,7 @@ final class VisualInspectionTests: XCTestCase {
         }
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_SPLIT"] == "1" { s.splitOctaves = true }
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_DUET"] == "1" { s.toggleDuet() }
+        if ProcessInfo.processInfo.environment["PAD_PREVIEW_PARTNER"] == "1" { s.flow.voice = .chamber }
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_LATCH"] == "1" { s.toggleLatch() }
         if ProcessInfo.processInfo.environment["PAD_PREVIEW_LIVE"] == "1" {
             s.live.active = true
