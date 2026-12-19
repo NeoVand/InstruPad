@@ -51,6 +51,9 @@ struct BeatEvent: Codable {
     var kind: Kind
     var hit: Hit
     var previous: PreviousMix? = nil
+    // Mixer label on the first event of a printed Duet take. The actual
+    // patches and expression are already captured in the hits.
+    var partner: FlowVoice? = nil
     enum Kind: String, Codable { case on, move, off }
 
     var repeatAttack: Bool { kind == .move && hit.phrase?.repeated == true }
@@ -202,6 +205,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     @ObservationIgnored private var timeline: [Entry] = []
     @ObservationIgnored private var edges: [Int] = []
     @ObservationIgnored private var active: [Int: Entry] = [:]
+    @ObservationIgnored let duetMonitor = DuetMonitor()
     private(set) var instruments: [PlaybackSound] = []
     var tremoloBypassed = false {
         didSet { if oldValue != tremoloBypassed { revoice(map) } }
@@ -244,7 +248,10 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
 
     func toggleRecord() {
         if armed || recording { onBeforeStop() }
-        else { onBeforeRecord() }
+        else {
+            duetMonitor.clear(on: ptr)
+            onBeforeRecord()
+        }
         // Start a new overdub from the downbeat, never halfway through a
         // paused bar. A blank or cancelled take keeps the redo stack.
         if paused { stop() }
@@ -419,16 +426,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         onTransport(transport)
         guard playing else { return }
         rsGrid(ptr, offset)
-        if offset > 0 {
-            // Chase only voices held across Continue. A long rest or a seek
-            // must not issue a burst of past attacks or pressure moves.
-            while next < timeline.count && timeline[next].event.beat <= offset {
-                let entry = timeline[next]
-                active[entry.event.hit.id] = entry.event.kind == .off ? nil : entry
-                next += 1
-            }
-            for (_, entry) in active where isTakeAudible(entry.track) { chase(entry) }
-        }
+        if offset > 0 { chase(through: offset) }
         let timer = Timer(timeInterval: 0.003, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
@@ -504,6 +502,40 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
 
     func snapshot() -> [[BeatEvent]] { takes }
 
+    /// Commit a rendered partner without restarting the transport. Adding a
+    /// track at the end preserves every prior playback ID, including overdubs
+    /// whose original finger IDs collided.
+    @discardableResult
+    func appendDuet(_ events: [BeatEvent], revision expected: Int, adopting draft: UUID? = nil) -> Bool {
+        guard revision == expected, !armed, !recording, !playerTakes.isEmpty, !events.isEmpty,
+            events.allSatisfy({ $0.hit.flowPart != nil }),
+            (try? PerformanceFile.validateTakes([events], bars: bars)) != nil,
+            events.contains(where: { $0.kind == .on && $0.beat < Double(beats) && $0.hit.layerGains.max() > 0 })
+        else { return false }
+
+        // Catch up the original score and the monitor together before
+        // switching ownership. This may include a wrap and a handoff.
+        if playing { tick() }
+        guard revision == expected, !armed, !recording else { return false }
+        onWillReplace()
+        let adopted = duetMonitor.detach(draft, on: ptr)
+        let index = takes.count
+        var sound = PlaybackSound()
+        sound.mix.solo = hasSolos
+        undone.removeAll()
+        takes.append(events)
+        instruments.append(sound)
+        makeScore()
+        count = takes.count
+        if playing { chase(through: position, only: index, adopting: adopted) }
+        // A voice that ended exactly at the handoff must not ring forever.
+        for id in adopted where sounding[id] == nil {
+            for slot in 0..<3 { rsOff(ptr, Int32(id * 4 + slot)) }
+        }
+        onSave()
+        return true
+    }
+
     func isTakeAudible(_ index: Int) -> Bool {
         guard instruments.indices.contains(index) else { return false }
         let strip = instruments[index].mix
@@ -558,6 +590,23 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         var original = Array(repeating: PlaybackSound(), count: instruments.count)
         for i in original.indices { original[i].mix = instruments[i].mix }
         setInstruments(original)
+    }
+
+    // A seek chases the whole score. Inserting a partner repositions the
+    // cursor just as far, but never touches the other players' voices.
+    private func chase(through beat: Double, only track: Int? = nil, adopting ids: Set<Int> = []) {
+        next = 0
+        while next < timeline.count && timeline[next].event.beat <= beat {
+            let entry = timeline[next]
+            next += 1
+            if let track, entry.track != track { continue }
+            active[entry.event.hit.id] = entry.event.kind == .off ? nil : entry
+        }
+        for (id, entry) in active where isTakeAudible(entry.track) {
+            if let track, entry.track != track { continue }
+            if ids.contains(id) { sounding[id] = resolve(entry).hit }
+            else { chase(entry) }
+        }
     }
 
     // Chase the latest pressure and pitch without replaying old attacks,
@@ -627,6 +676,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     }
 
     private func silence() {
+        duetMonitor.silence(on: ptr)
         for hit in sounding.values {
             perform(BeatEvent(beat: 0, kind: .off, hit: hit), on: ptr)
         }
@@ -664,6 +714,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         }
     }
     private func makeScore() {
+        duetMonitor.clear(on: ptr)
         defer { revision &+= 1 }
         hasSolos = instruments.contains { $0.mix.solo }
         // A single planted finger can start multiple overdubs. Reassign
@@ -770,5 +821,6 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             perform(e, on: ptr)
             sounding[e.hit.id] = e.kind == .off ? nil : e.hit
         }
+        duetMonitor.advance(to: position, on: ptr)
     }
 }
