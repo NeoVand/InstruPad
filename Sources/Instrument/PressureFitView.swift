@@ -31,7 +31,7 @@ struct PressureFitView: View {
             HStack(spacing: 7) {
                 Image(systemName: "touchid").font(.system(size: 17)).foregroundStyle(Color.moss)
                 Etch("Pressure fit", 12, 1.2)
-                if fit.shared {
+                if fit.shared && s.capturing {
                     Text("Shared input").font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(Color.skyBlue).help("All fingers share one pressure reading.")
                 }
@@ -90,6 +90,11 @@ struct PressureFitView: View {
     }
 
     private func guidance(_ fit: PressureFit) -> String {
+        if fit.shared && s.capturing {
+            return fit.phase == .retry
+                ? "Lift, then try again with one finger. Without Force Touch, use C and adjust Sensitivity."
+                : "Rest lightly. Press slowly through the first click, hold at a comfortable peak, then lift."
+        }
         switch fit.phase {
         case .waiting: return "Start with a light touch. Press gradually to a comfortable peak, hold briefly, then lift."
         case .measuring: return "Keep your finger in place. Aim for the strongest pressure you’d use in a song."

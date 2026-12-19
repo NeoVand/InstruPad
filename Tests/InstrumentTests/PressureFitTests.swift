@@ -147,8 +147,63 @@ import XCTest
             XCTAssertEqual(try XCTUnwrap(s.pressureFit?.proposed?.full), 0.69, accuracy: 0.01)
             s.playKey(PlayingKeys.notes[0], down: false)
             s.capturing = false
+            XCTAssertEqual(s.pressureFit?.phase, .comparing)
+            s.cancelPressureFit()
             XCTAssertNil(s.pressureFit)
             XCTAssertEqual(s.pressureCurve, .gentle)
+        }
+    }
+
+    func testChangingInputSourceDiscardsPendingLiftAndWrongCalibration() throws {
+        try check { s, _ in
+            s.capturing = true
+            s.rawActive = true
+            s.pressureFitCommand()
+            XCTAssertEqual(s.pressureFit?.shared, false)
+            s.touches([press()])
+            XCTAssertEqual(s.pressureFit?.phase, .measuring)
+            s.player.submit([])
+            s.rawActive = false
+            s.player.flushRecording()
+            XCTAssertEqual(s.pressureFit?.phase, .waiting)
+            XCTAssertEqual(s.pressureFit?.shared, true)
+            swell(s)
+            XCTAssertEqual(s.pressureFit?.phase, .comparing)
+            s.rawActive = true
+            XCTAssertEqual(s.pressureFit?.phase, .waiting)
+            XCTAssertEqual(s.effectivePressureCurve, .gentle)
+            XCTAssertEqual(s.pressureFit?.shared, false)
+        }
+    }
+
+    func testFitUsesSharedClickPressureAndCanBeFineTunedBeforeKeeping() throws {
+        try check { s, _ in
+            s.capturing = true
+            s.pressureFitCommand()
+            var pad = PadExpression(enhanced: false)
+            let base = ProcessInfo.processInfo.systemUptime + 1
+            for i in 0...90 {
+                let t = base + Double(i) / 60
+                let finger = PadFinger(id: 1, x: 0.5, y: 0.6, pressure: 0.30, timestamp: t)
+                if let contacts = pad.update([finger]) { s.player.submit(contacts) }
+                if i > 30, let contacts = pad.pressure(stage: 1, value: unit(Double(i - 30) / 45), time: t) {
+                    s.player.submit(contacts)
+                }
+            }
+            s.touches([])
+            let fit = try XCTUnwrap(s.pressureFit?.proposed)
+            XCTAssertEqual(fit.light, 0.3, accuracy: 0.01)
+            XCTAssertGreaterThan(fit.full, 0.8)
+            s.comparePressureFit(false)
+            s.adjustPressure(5)
+            XCTAssertEqual(s.pressureCurve, .gentle)
+            XCTAssertEqual(s.effectivePressureCurve.full, fit.full)
+            XCTAssertEqual(s.effectivePressureCurve.sensitivity, fit.sensitivity + 0.05, accuracy: 0.0051)
+            s.capturing = false
+            XCTAssertEqual(s.pressureFit?.phase, .comparing)
+            let tuned = s.effectivePressureCurve
+            s.keepPressureFit()
+            XCTAssertEqual(s.pressureCurve, tuned)
         }
     }
 
@@ -177,7 +232,7 @@ import XCTest
     func testLeavingOrEditingNeverSilentlyKeepsAFit() throws {
         try check { s, _ in
             s.capturing = true
-            for i in 1...5 {
+            for i in 1...4 {
                 s.pressureFitCommand()
                 swell(s, start: 2 * Double(i))
                 XCTAssertEqual(s.pressureFit?.phase, .comparing)
@@ -188,12 +243,13 @@ import XCTest
                 case 4:
                     XCTAssertTrue(s.handleLiveKey(48, repeating: false))
                     XCTAssertTrue(s.live.active)
-                default: s.adjustPressure(-5)
+                default: XCTFail()
                 }
                 XCTAssertNil(s.pressureFit)
                 XCTAssertEqual(s.pressureCurve.light, PressureCurve.gentle.light)
                 XCTAssertEqual(s.pressureCurve.full, PressureCurve.gentle.full)
             }
+            s.adjustPressure(-5)
             XCTAssertEqual(s.pressureCurve.sensitivity, 0.45)
             s.pressureFitCommand()
             s.touches([press(0.19)])

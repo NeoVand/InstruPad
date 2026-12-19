@@ -146,6 +146,14 @@ final class PressureSwellTests: XCTestCase {
         XCTAssertEqual(gesture { self.load($0, from: 0.42, to: 0.51) }, .failure(.tooNarrow))
         XCTAssertEqual(gesture { 0.82 - 0.5 * unit(($0 - 0.2) / 0.9) }, .failure(.unstable))
         XCTAssertEqual(gesture { 0.24 + 0.5 * abs(sin(2 * .pi * $0 / 1.5)) }, .failure(.unstable))
+        var suspended = PressureSwell()
+        for frame in 0...90 {
+            let t = Double(frame) / 60
+            suspended.observe(load(t), at: t)
+        }
+        XCTAssertNoThrow(try suspended.finish(at: 1.5).get())
+        XCTAssertEqual(suspended.finish(at: 46), .failure(.unstable))
+
         var invalid = PressureSwell()
         invalid.observe(.nan, at: 0)
         invalid.observe(0.4, at: .infinity)

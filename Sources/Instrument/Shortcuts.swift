@@ -93,7 +93,7 @@ struct ShortcutMap: View {
                     "Touch",
                     [
                         ("Space", "Sustain"), ("B", "Hold pitch"), ("Shift", "Bend / accent"),
-                        ("C", "Pressure curve"), ("⌥C", "Fit touch"), ("Q W", "Set light / full"), ("[ ]", "Sensitivity − / +"),
+                        ("C", "Pressure curve"), ("⌥C", "Fit / keep touch"), ("Q W", "Set light / full"), ("[ ]", "Sensitivity − / +"),
                         ("⌥A", "Arpeggiator"), ("⌥1–3", "Edit synth A–C"),
                         ("0", "Reset in curve"), ("\\", "Octave split"),
                     ] + Self.repeatKey + [("⇧ drag", "Fine control")])

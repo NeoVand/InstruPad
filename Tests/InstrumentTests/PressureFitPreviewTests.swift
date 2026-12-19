@@ -34,12 +34,12 @@ import XCTest
                                    trace: Array(trace.prefix(30)), proposed: nil, hearingFit: false, shared: true)
         try capture(s, "retry")
 
-        let fitted = PressureCurve(light: 0.15, full: 0.81, sensitivity: 0.65)
+        let fitted = PressureCurve(light: 0.244, full: 0.693, sensitivity: 0.382)
         for hearFit in [true, false] {
             let curve = hearFit ? fitted : s.pressureCurve
             s.pressureFit = PressureFit(phase: .comparing, message: "Play a few notes and compare.",
                                        trace: trace, proposed: fitted, hearingFit: hearFit, shared: false)
-            let finger = PadFinger(id: 9, x: 0.5, y: 0.6, pressure: 0.68)
+            let finger = PadFinger(id: 9, x: 0.5, y: 0.6, pressure: 0.55)
             s.hits[.finger(finger.id)] = Hit(id: 99, pitch: 62, velocity: 0.7, pressure: finger.load,
                                              slide: finger.y, x: finger.x, layers: s.scene.layers,
                                              touch: TouchDynamics(finger, curve: curve), input: .pad)

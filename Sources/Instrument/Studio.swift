@@ -211,7 +211,9 @@ enum InputID: Hashable {
     #else
     var raw = true { didSet { pad?.useRawInput = raw } }
     #endif
-    var rawActive = false
+    var rawActive = false {
+        didSet { if oldValue != rawActive { pressureSourceChanged() } }
+    }
     var gestureStatus: GestureLockStatus = .idle
     var mpeRoute = MPERoute.aftertouch {
         didSet {
@@ -240,9 +242,12 @@ enum InputID: Hashable {
             }
             if !capturing {
                 live.active = false
-                if oldValue { cancelPressureFit() }
+                // Return makes the comparison buttons clickable. A partial
+                // gesture cannot continue across a break in capture.
+                if oldValue && pressureFit?.phase != .comparing { cancelPressureFit() }
             } else { showingTakeMixer = false }
             pad?.isPlaying = capturing
+            if capturing && !oldValue { pressureSourceChanged() }
             if oldValue && !capturing && flow.enabled && !flow.latch { player.cancelDuet() }
         }
     }
@@ -682,6 +687,7 @@ enum InputID: Hashable {
     }
 
     func adjustPressure(_ step: Int) {
+        if tunePressureFit(step) { return }
         editingAftertouch = false
         pressureCurve.sensitivity = unit((pressureCurve.sensitivity * 100 + Double(step)).rounded() / 100)
         showingPressure = true
@@ -729,7 +735,7 @@ enum InputID: Hashable {
         rsPanic(ptr)
     }
     func release() {
-        if capturing { clearPressureFit() }
+        if capturing || pressureFit?.phase != .waiting { clearPressureFit() }
         hapticGuide = HapticGuide()
         live.active = false
         stopAudition()

@@ -34,7 +34,10 @@ struct PressureMeasurement {
     mutating func consume(_ sample: PressureSample, fit: inout PressureFit) {
         guard fit.phase != .comparing else { return }
         if needsLift {
-            if case .lift = sample.reading { needsLift = false }
+            if case .lift = sample.reading {
+                needsLift = false
+                if fit.trace.isEmpty { fit = PressureFit(shared: fit.shared) }
+            }
             return
         }
         switch sample.reading {
@@ -52,7 +55,8 @@ struct PressureMeasurement {
                 fit.phase = .retry
                 switch failure {
                 case .tooFast: fit.message = "Take a second or two to press."
-                case .tooNarrow: fit.message = "Try a wider range of pressure."
+                case .tooNarrow:
+                    fit.message = fit.shared ? "Press through the first click." : "Try a wider range of pressure."
                 case .unstable: fit.message = "Try one smooth rise in pressure."
                 }
             }
@@ -103,7 +107,7 @@ extension Studio {
         showingPressure = true
         editingAftertouch = false
         calibrationHint = nil
-        let held = player.measurePressure(true)
+        let held = player.measurePressure(capturing) && capturing
         measurement = PressureMeasurement(held: held)
         var fit = PressureFit(shared: !rawActive)
         if held {
@@ -112,6 +116,25 @@ extension Studio {
         }
         pressureFit = fit
         if revert { refreshPressure() }
+    }
+
+    // A fallback to shared force can enqueue an empty frame before the
+    // source-change notification. Fence it off, including a queued lift.
+    func pressureSourceChanged() {
+        guard capturing, let fit = pressureFit else { return }
+        if fit.shared == rawActive || fit.phase == .waiting {
+            retryPressureFit()
+        }
+    }
+
+    func tunePressureFit(_ step: Int) -> Bool {
+        guard var fit = pressureFit, var curve = fit.proposed else { return false }
+        curve.sensitivity = unit((curve.sensitivity * 100 + Double(step)).rounded() / 100)
+        fit.proposed = curve
+        fit.hearingFit = true
+        pressureFit = fit
+        refreshPressure()
+        return true
     }
 
     func updatePressureFit(_ changes: [HandPipeline.Change]) {

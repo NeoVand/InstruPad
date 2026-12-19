@@ -128,6 +128,9 @@ final class VisualInspectionTests: XCTestCase {
                 s.capturing = size.width > 990
                 if ProcessInfo.processInfo.environment["PAD_PREVIEW_FIT"] == "1" {
                     s.capturing = true
+                    #if !APP_STORE
+                    s.rawActive = true
+                    #endif
                     s.pressureFit = PressureFit(phase: .comparing, message: "Play a few notes and compare.",
                         proposed: .init(light: 0.245, full: 0.7, sensitivity: 0.44), hearingFit: true,
                         shared: !s.rawActive)

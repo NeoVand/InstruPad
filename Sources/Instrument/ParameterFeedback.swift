@@ -117,7 +117,8 @@ struct ParameterDisplay: View {
                     hint("Shift", "Bend", s.bendFree)
                 }.frame(width: width)
                 HStack(spacing: 3) {
-                    if s.capturing { hint("Tab", "Live", false) }
+                    if s.pressureFit?.phase == .comparing { hint("[ ]", "Fine tune", false) }
+                    else if s.capturing { hint("Tab", "Live", false) }
                     else { hint("↩", "Perform", false) }
                     Spacer(minLength: 0)
                     hint("Esc", "Silence", false)

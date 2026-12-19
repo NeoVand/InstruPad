@@ -27,7 +27,7 @@ struct PressureSwell {
     func finish(at time: Double) -> Result<PressureCurve, Failure> {
         guard !expired, time.isFinite else { return .failure(.unstable) }
         guard let first = samples.first, let last = samples.last else { return .failure(.tooFast) }
-        guard time >= last.time else { return .failure(.unstable) }
+        guard time >= last.time, time - first.time <= 30 else { return .failure(.unstable) }
         // Waiting to lift after a tap does not constitute a measured swell.
         let duration = last.time - first.time
         guard duration >= 0.55, samples.count >= 5 else { return .failure(.tooFast) }
