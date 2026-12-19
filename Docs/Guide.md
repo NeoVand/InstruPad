@@ -28,6 +28,19 @@ Choose **Fit touch** to [tune the pressure range](#tune-your-touch) or go to **M
 
 **Stay in Perform.** Press **⌥1–3** to jump straight to a layer and use **← →** to choose a control and **↓ ↑** to change it. Press **Tab** to leave the live controls. **Tab** also opens them from scratch. **−** and **=** change groups, including Arpeggio. **… → Haptic guides** adds optional tactile landmarks for roots or settled pitches. Try gently rolling an elongated fingertip with Enhanced input enabled to hear Area Blend change. See [trackpad notes](TrackpadResearch.md) for hardware constraints.
 
+### Take the melody
+
+Press **? → Songs** with the loop paused and recording disarmed. Choose **Backshore** and click **Listen**. Watch the mint melody climb over the orange chords. The purple notes mark the other players. Four lights count the beats, and the Mac keys light up under the melody. Switch to **Backing** and press **Listen** again. The dim notes and keys keep showing your part.
+
+![The Songs screen showing Backshore on Silk, the four bars of notes, Mac keys and the full mix and backing controls.](Images/songs.jpg)
+
+All six songs come with the app. **Listen** renders one pass locally, using your master volume, without changing your loop or sending MIDI. Try the slow bend in **Foam Lines**, a quick brush in **Skip Stone**, the answering phrases in **Second Tide**, an arpeggio in **Moon Pool** or the two registers in **Harbor Lights**. In the Second Tide backing, you get the first bar to yourself.
+
+1. Press **⌘S** before opening the guide if you want a separate copy of your current work. Choose **Backing → Open copy…** and confirm to replace the setup and takes. You keep your volume and pressure calibration.
+2. Press **P**, then **Return**. If you follow MIDI clock, start playback from that device instead. In Backshore, try **K** on beat one, **L** halfway to beat two and the next key on beat two. Wait for the reply.
+3. In Controls, press **⌘T** and unmute the lead to hear the original again. When a recording contains chords and melody on the same take, **Backing** keeps the chords playing and adds the muted melody on its own strip. Recorded partners stay in the mix. Live Duet starts off in Backing.
+4. Choose **File → Swap with Previous Performance** before opening another performance or quitting to get your previous setup and takes back. You can swap again to return to your arrangement.
+
 ### Play Moon Pool
 
 [Listen in stereo](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Audio/MoonPool.m4a) and [download the editable performance](https://raw.githubusercontent.com/NeoVand/InstruPad/main/Docs/Examples/MoonPool.zip). Unzip the file, press **⌘O** in the 3.5 preview and open **MoonPool.instrupad**. **P** plays eight bars in D major at 96 BPM. The keys move left and right over a bar. A lower finger adds Undercurrent on bar two. Wind Harp carries the upper melody.
