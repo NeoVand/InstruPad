@@ -6,6 +6,8 @@ import Foundation
 struct PerformanceFile: Codable {
     static let pathExtension = "instrupad"
     static let byteLimit = 256 * 1024 * 1024
+    private static let identifier = "InstruPad"
+    private static let schemaVersion = 1
     let format: String
     let version: Int
     let scene: Scene
@@ -36,8 +38,15 @@ struct PerformanceFile: Codable {
 
     @MainActor init(_ studio: Studio) throws {
         guard studio.mayAudition else { throw Failure.busy }
-        format = "InstruPad"
-        version = 1
+        self.init(committed: studio)
+    }
+
+    /// Capture on the studio's owning thread. The Looper exposes completed
+    /// passes separately from the open take, so autosave can run mid-overdub
+    /// without punching out, dropping held notes or saving a partial pass.
+    init(committed studio: Studio) {
+        format = Self.identifier
+        version = Self.schemaVersion
         scene = studio.scene
         map = studio.keymap
         bpm = studio.loop.bpm
@@ -52,6 +61,35 @@ struct PerformanceFile: Codable {
         arp = studio.arp
         instruments = studio.loop.instruments
         takes = studio.loop.snapshot()
+    }
+
+    /// current.loop keeps bars and takes at the top level for older versions.
+    /// Use the same musical schema as Save As, without a JSON intermediate.
+    func sessionData() throws -> Data {
+        try validate()
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        let data = try encoder.encode(self)
+        guard data.count <= Self.byteLimit else { throw Failure.tooLarge }
+        return data
+    }
+
+    static func session(from data: Data) throws -> Self {
+        guard data.count <= byteLimit else { throw Failure.tooLarge }
+        guard data.starts(with: "bplist00".utf8) else { throw Failure.unknown }
+        let decoder = PropertyListDecoder()
+        guard let snapshot = try? decoder.decode(Self.self, from: data) else {
+            // A future schema may replace required fields. Distinguish it
+            // from a torn write so recovery leaves the newer file in place.
+            struct Header: Decodable { let format: String, version: Int }
+            if let header = try? decoder.decode(Header.self, from: data),
+               header.format == identifier, header.version != schemaVersion {
+                throw Failure.version
+            }
+            throw Failure.unknown
+        }
+        try snapshot.validate()
+        return snapshot
     }
 
     // Do all I/O, conversion and validation off the gesture and render queues.
@@ -78,23 +116,30 @@ struct PerformanceFile: Codable {
     }
 
     private func validate() throws {
-        guard format == "InstruPad" else { throw Failure.unknown }
-        guard version == 1 else { throw Failure.version }
-        guard [1, 2, 4, 8, 16].contains(bars), (20...300).contains(bpm),
+        guard format == Self.identifier else { throw Failure.unknown }
+        guard version == Self.schemaVersion else { throw Failure.version }
+        guard (20...300).contains(bpm),
             map.isPlayable, scene.isPlayable, neural.isPlayable,
             (1...4).contains(arp.octaves),
             normalized(master, chords, pressure.light, pressure.full, pressure.sensitivity,
                        arp.gate, arp.swing, arp.spread, arp.glide, flow.mix, flow.fill),
             instruments.count == takes.count, instruments.allSatisfy(\.isPlayable)
         else { throw Failure.setup }
+        try Self.validateTakes(takes, bars: bars)
+    }
 
+    /// Legacy current.loop files contain just these two fields. Check their
+    /// bounds before deriving beats or allocating IDs for the playback score.
+    static func validateTakes(_ takes: [[BeatEvent]], bars: Int) throws {
+        guard [1, 2, 4, 8, 16].contains(bars) else { throw Failure.setup }
+        let end = Double(bars * 4)
         for (i, take) in takes.enumerated() {
             var held = [Int: Int]()
             var last = 0.0
             guard !take.isEmpty else { throw Failure.take(i) }
             for event in take {
                 let hit = event.hit
-                guard event.beat >= last, event.beat <= Double(bars * 4), hit.isPlayable,
+                guard event.beat >= last, event.beat <= end, hit.isPlayable,
                     event.previous?.layers.validVoices ?? true
                 else { throw Failure.take(i) }
                 last = event.beat
@@ -121,7 +166,7 @@ private func normalized(_ values: Double...) -> Bool {
     values.allSatisfy { (0...1).contains($0) }
 }
 
-private extension Keymap {
+extension Keymap {
     var isPlayable: Bool { pitchNames.indices.contains(root) && (-2...2).contains(octave) }
 }
 
@@ -148,11 +193,11 @@ private extension Array where Element == Layer {
     var validVoices: Bool { (1...3).contains(count) && allSatisfy(\.isPlayable) }
 }
 
-private extension Scene {
+extension Scene {
     var isPlayable: Bool {
         if let palette {
-            guard palette.soft.min() >= 0, palette.soft.max() <= 1,
-                palette.firm.min() >= 0, palette.firm.max() <= 1,
+            guard palette.soft.sum().isFinite, palette.soft.min() >= 0, palette.soft.max() <= 1,
+                palette.firm.sum().isFinite, palette.firm.min() >= 0, palette.firm.max() <= 1,
                 [0, 6].contains(palette.signature.count),
                 palette.signature.allSatisfy({ abs($0) <= 10 })
             else { return false }
@@ -164,7 +209,7 @@ private extension Scene {
     }
 }
 
-private extension NeuralSettings {
+extension NeuralSettings {
     var isPlayable: Bool {
         normalized(depth, motion, coupling, tremolo ?? 0, footprintDepth ?? 0, bodyAmount ?? 0,
                    airAmount ?? 0, oscillatorDepth ?? 0, aftertouch.depth)
@@ -203,7 +248,9 @@ private extension NeuralTone {
             guard (0...2).contains(click.stage), abs(click.body) <= 2, abs(click.air) <= 2 else { return false }
             if let h = click.harmony, !(0...127).contains(h.bow) || !(0...127).contains(h.wind) { return false }
         }
-        return values.min() >= -2 && values.max() <= 2 && abs(stretchCents ?? 0) <= 300
+        // Binary plists can carry NaNs. SIMD min/max may ignore a NaN in
+        // one lane, while the sum surfaces it before any audio processing.
+        return values.sum().isFinite && values.min() >= -2 && values.max() <= 2 && abs(stretchCents ?? 0) <= 300
             && [speed, area, deep, areaBlend ?? 0, aftertouch ?? 0, handLink ?? 0].allSatisfy { abs($0) <= 8 }
     }
 }
