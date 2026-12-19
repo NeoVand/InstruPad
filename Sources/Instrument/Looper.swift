@@ -209,7 +209,10 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             return event
         }
     }
+    @ObservationIgnored var onBeforeStop: () -> Void = {}
     @ObservationIgnored var onSave: () -> Void = {}
+    @ObservationIgnored var onWillReplace: () -> Void = {}
+    @ObservationIgnored var onMixChange: () -> Void = {}
     @ObservationIgnored var onArm: (Bool) -> Void = { _ in }
     @ObservationIgnored var onTransport: (FlowTransport) -> Void = { _ in }
     @ObservationIgnored var startTempo: () -> Int? = { nil }
@@ -228,6 +231,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     }
 
     func toggleRecord() {
+        if armed || recording { onBeforeStop() }
         // Start a new overdub from the downbeat, never halfway through a
         // paused bar. A blank or cancelled take keeps the redo stack.
         if paused { stop() }
@@ -433,7 +437,10 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
         halt(keepPosition: true)
     }
 
-    func stop() { halt(keepPosition: false) }
+    func stop() {
+        if armed || recording { onBeforeStop() }
+        halt(keepPosition: false)
+    }
 
     private func halt(keepPosition: Bool) {
         timer?.invalidate()
@@ -455,6 +462,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     func undo() {
         guard canUndo else { return }
         stop()
+        onWillReplace()
         undone.append((takes.removeLast(), instruments.removeLast(), bars))
         rebuild()
     }
@@ -462,6 +470,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
     func redo() {
         guard canRedo else { return }
         stop()
+        onWillReplace()
         let restored = undone.removeLast()
         if takes.isEmpty { bars = restored.bars }
         takes.append(restored.events)
@@ -471,6 +480,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
 
     func load(_ tracks: [[BeatEvent]], persist: Bool = true, instruments saved: [PlaybackSound]? = nil) {
         stop()
+        if persist { onWillReplace() }
         undone.removeAll()
         takes = tracks
         if let saved, saved.count == tracks.count {
@@ -514,6 +524,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             switchLayers(from: prior, to: hit, on: ptr)
             sounding[id] = hit
         }
+        onMixChange()
     }
 
     private func resolve(_ entry: Entry) -> BeatEvent {
@@ -561,6 +572,7 @@ func perform(_ event: BeatEvent, on synth: OpaquePointer, only index: Int? = nil
             take.append(BeatEvent(beat: max(take.last?.beat ?? 0, beat), kind: .off, hit: hit))
         }
         held.removeAll()
+        onWillReplace()
         undone.removeAll()
         takes.append(take)
         instruments.append(PlaybackSound())

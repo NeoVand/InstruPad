@@ -385,6 +385,11 @@ final class HandPipeline: @unchecked Sendable {
         drain()
     }
 
+    /// Stop can arrive on main before the recorder sees an attack already
+    /// sent to audio. Drain through the gesture queue before closing the take.
+    /// Leave the live hand intact and the scheduled drain with no duplicates.
+    func flushRecording() { drain() }
+
     func configure(_ config: HandConfig, seed: Int? = nil, stop: Bool = false) {
         q.sync {
             let old = engine.config

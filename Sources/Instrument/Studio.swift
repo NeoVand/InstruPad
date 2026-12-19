@@ -151,7 +151,10 @@ enum InputID: Hashable {
     private var auditionTimer: Timer?
     private var auditionHand = HandEngine()
     private let preferences: UserDefaults
-    private let loopFile: URL
+    private let sessions: SessionStore
+    private(set) var hasSafetyCopy = false
+    @ObservationIgnored private var mixSave: DispatchWorkItem?
+    @ObservationIgnored private var saveTicket = 0
     private static let trainingKey = "discovery.v1"
     var canGoBack: Bool { !comparison.isEmpty }
     var canGoForward: Bool { !ahead.isEmpty }
@@ -263,7 +266,7 @@ enum InputID: Hashable {
 
     init(preferences: UserDefaults = .standard, loopFile: URL? = nil) {
         self.preferences = preferences
-        self.loopFile = loopFile ?? Self.defaultLoopFile
+        sessions = SessionStore(file: loopFile ?? Self.defaultLoopFile)
         let output = Output()
         audio = output
         player = HandPipeline(output)
@@ -310,64 +313,73 @@ enum InputID: Hashable {
         }
         midiClock.onError = { [weak self] in self?.notice = $0 }
         output.onChange = { [weak self] in self?.audioError = self?.audio.error }
-        loop.onSave = { [weak self] in
-            self?.saveLoop()
-            self?.save()
-        }
+        loop.onBeforeStop = { [weak self] in self?.player.flushRecording() }
+        loop.onSave = { [weak self] in self?.save() }
     }
 
     func load() {
-        let prefs = preferences
-        var instruments: [PlaybackSound]?
-        if let data = prefs.data(forKey: "sounds"),
-            let stored = try? JSONDecoder().decode([Scene].self, from: data)
-        {
-            favorites = stored
+        if let data = preferences.data(forKey: "sounds"),
+           let stored = try? JSONDecoder().decode([Scene].self, from: data) {
+            favorites = stored.filter(\.isPlayable)
         }
-        if let data = prefs.data(forKey: "session"),
-            let saved = try? JSONDecoder().decode(Settings.self, from: data)
-        {
-            neural = saved.neural ?? NeuralSettings()
-            echoBypassed = saved.echoBypassed ?? false
-            pressureCurve = saved.pressureCurve ?? .gentle
+        let saved = preferences.data(forKey: "session").flatMap { try? JSONDecoder().decode(Settings.self, from: $0) }
+        // Restore the Mac's hardware options, even when music came from
+        // the safety copy. A portable performance never chooses a MIDI port.
+        if let saved {
             haptics = saved.haptics ?? .off
-            scene = saved.scene
-            splitOctaves = saved.splitOctaves ?? false
-            keymap = saved.map
-            volume = saved.volume
             #if !APP_STORE
             raw = saved.raw
             #endif
-            instruments = saved.instruments
-            loop.bpm = saved.tempo
-            loop.bars = saved.bars
-            chordMix = unit(saved.chordMix ?? Scene.chordTrim)
-            flow = saved.flow ?? FlowSettings()
-            arp = saved.arp ?? ArpSettings()
-            showingDuet = flow.enabled
             mpe = saved.mpe
             mpeRoute = saved.mpeRoute ?? (saved.neuralMPE == true ? .neural : .aftertouch)
             audio.restoreBuffer(saved.frames)
+        }
+        let opening = disk.sync { sessions.open() }
+        hasSafetyCopy = opening.hasCopy
+        if let message = opening.message { notice = message }
+        if let music = opening.music {
+            install(music, persist: false)
         } else {
-            #if APP_STORE
-            // AppKit has a fixed pre-click level. Give a first-time player
-            // some headroom above silence even on a pad without Force Touch.
-            pressureCurve = .balanced
-            #endif
-            scene = .silk
+            if let saved, saved.validMusic {
+                neural = saved.neural ?? NeuralSettings()
+                echoBypassed = saved.echoBypassed ?? false
+                pressureCurve = saved.pressureCurve ?? .gentle
+                scene = saved.scene
+                splitOctaves = saved.splitOctaves ?? false
+                keymap = saved.map
+                volume = saved.volume
+                loop.bpm = saved.tempo
+                loop.bars = saved.bars
+                chordMix = unit(saved.chordMix ?? Scene.chordTrim)
+                flow = saved.flow ?? FlowSettings()
+                arp = saved.arp ?? ArpSettings()
+                showingDuet = flow.enabled
+            } else {
+                #if APP_STORE
+                // AppKit has a fixed pre-click level. Leave headroom above silence.
+                pressureCurve = .balanced
+                #endif
+                scene = .silk
+            }
+            if let legacy = opening.legacy {
+                let edits = saved?.instruments.flatMap { $0.allSatisfy(\.isPlayable) ? $0 : nil }
+                loop.bars = legacy.bars
+                loop.revoice(keymap)
+                loop.load(legacy.takes, persist: false, instruments: edits)
+                reserveVoices(legacy.takes)
+            }
+            configure(seed: serial + 1)
+            apply()
         }
-        if let data = try? Data(contentsOf: loopFile),
-            let saved = try? PropertyListDecoder().decode(Recording.self, from: data)
-        {
-            loop.bars = saved.bars
-            loop.revoice(keymap)
-            loop.load(saved.takes, persist: false, instruments: instruments)
-            reserveVoices(saved.takes)
-        }
-        configure(seed: serial + 1)
-        apply()
+        let revision = loop.revision, settings = sessionSettings, music = PerformanceFile(committed: self)
+        disk.sync { sessions.didOpen(opening, revision: revision, settings: settings, music: music) }
+        // Playing a take while sweeping a knob can change hundreds of
+        // parameters per second. Persist a settled mix, not every point.
+        loop.onWillReplace = { [weak self] in self?.flushMix() }
+        loop.onMixChange = { [weak self] in self?.scheduleMixSave() }
     }
-    private struct Settings: Codable {
+
+    struct Settings: Codable, Equatable {
         var scene: Scene, map: Keymap, volume: Double, raw: Bool, tempo: Int, bars: Int, mpe: Bool,
             neural: NeuralSettings?, neuralMPE: Bool?, frames: Int?, pressureCurve: PressureCurve?
         var instruments: [PlaybackSound]?
@@ -378,9 +390,14 @@ enum InputID: Hashable {
         var chordMix: Double?
         var splitOctaves: Bool?
         var haptics: HapticMode?
-    }
-    private struct Recording: Codable {
-        var bars: Int, takes: [[BeatEvent]]
+        var validMusic: Bool {
+            guard scene.isPlayable, map.isPlayable, neural?.isPlayable ?? true,
+                  (20...300).contains(tempo), [1, 2, 4, 8, 16].contains(bars),
+                  (1...4).contains(arp?.octaves ?? 1) else { return false }
+            return [volume, pressureCurve?.light, pressureCurve?.full, pressureCurve?.sensitivity,
+                    arp?.gate, arp?.swing, arp?.spread, arp?.glide, flow?.mix, flow?.fill]
+                .compactMap { $0 }.allSatisfy { (0...1).contains($0) }
+        }
     }
     private static var defaultLoopFile: URL {
         #if APP_STORE
@@ -393,19 +410,26 @@ enum InputID: Hashable {
     }
     private func reserveVoices(_ takes: [[BeatEvent]]) {
         let highest = takes.lazy.joined().map { $0.hit.id }.max() ?? 0
-        serial = max(serial, highest + 2) & ~1
+        // Imported IDs can approach the reserved lesson range. Playback
+        // has its own negative IDs and makeScore resolves take collisions.
+        if highest < 90_000_000 { serial = max(serial, highest + 2) & ~1 }
     }
 
     /// The incoming performance has already passed file validation. Recheck
     /// recording here too, since a pass may have started during disk I/O.
     @MainActor func restorePerformance(_ incoming: PerformanceFile) throws {
         previousPerformance = try PerformanceFile(self)
+        flushMix()
         capturing = false
         panic()
         if discovering { toggleDiscovery() }
         showingKeys = false
         showingPressure = false
         synthSlot = nil
+        install(incoming, persist: true)
+    }
+
+    private func install(_ incoming: PerformanceFile, persist: Bool) {
         latchedTempo = nil
         scene = incoming.scene
         keymap = incoming.map
@@ -424,19 +448,55 @@ enum InputID: Hashable {
         reserveVoices(incoming.takes)
         configure(seed: serial + 1)
         apply()
-        loop.load(incoming.takes, instruments: incoming.instruments)
+        loop.load(incoming.takes, persist: persist, instruments: incoming.instruments)
     }
 
-    func save() {
-        let settings = Settings(
+    private var sessionSettings: Settings {
+        Settings(
             scene: scene, map: keymap, volume: volume, raw: raw, tempo: loop.bpm, bars: loop.bars, mpe: mpe,
             neural: neural, neuralMPE: mpeRoute == .neural, frames: audio.preferredFrames,
             pressureCurve: pressureCurve,
             instruments: loop.instruments, mpeRoute: mpeRoute, echoBypassed: echoBypassed, flow: flow, arp: arp, chordMix: chordMix,
             splitOctaves: splitOctaves, haptics: haptics)
-        preferences.set(try? JSONEncoder().encode(settings), forKey: "session")
     }
-    private let disk = DispatchQueue(label: "music.instrupad.save", qos: .utility)
+
+    private func flushMix() {
+        if mixSave != nil { save() }
+    }
+
+    private func scheduleMixSave() {
+        mixSave?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.save() }
+        mixSave = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: item)
+    }
+
+    func save() {
+        mixSave?.cancel()
+        mixSave = nil
+        saveTicket &+= 1
+        let ticket = saveTicket, settings = sessionSettings, revision = loop.revision
+        let music = PerformanceFile(committed: self)
+        disk.async { [weak self, sessions, preferences] in
+            sessions.save(music, revision: revision, settings: settings, preferences: preferences)
+            let problem = sessions.issue, available = sessions.hasCopy
+            DispatchQueue.main.async {
+                guard let self, self.saveTicket == ticket else { return }
+                self.hasSafetyCopy = available
+                if let problem { self.notice = "InstruPad couldn’t save your session. " + problem }
+            }
+        }
+    }
+
+    func readSafetyCopy() async throws -> PerformanceFile {
+        try await withCheckedThrowingContinuation { done in
+            disk.async { [sessions] in
+                done.resume(with: Result { try sessions.readCopy() })
+            }
+        }
+    }
+
+    private var disk: DispatchQueue { sessions.queue }
     // Share the serial disk queue with autosave so a normal quit waits for
     // a confirmed Save As operation to finish replacing its destination.
     func writePerformance(_ snapshot: PerformanceFile, to url: URL) async throws {
@@ -452,25 +512,17 @@ enum InputID: Hashable {
         }
     }
 
-    func saveLoop() {
-        let recording = Recording(bars: loop.bars, takes: loop.snapshot())
-        let file = loopFile
-        disk.async {
-            do {
-                try FileManager.default.createDirectory(
-                    at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try PropertyListEncoder().encode(recording).write(to: file, options: .atomic)
-            } catch {
-                DispatchQueue.main.async { self.notice = error.localizedDescription }
-            }
-        }
-    }
-    func close() {
+    @discardableResult func close() -> String? {
         capturing = false
         panic()
         midiClock.select(.off, transport: loop.transport)
         save()
-        disk.sync {}
+        // The quit delegate presents any error synchronously. Invalidate
+        // queued notices before AppKit enters a nested alert run loop.
+        saveTicket &+= 1
+        let status = disk.sync { (sessions.issue, sessions.hasCopy) }
+        hasSafetyCopy = status.1
+        return status.0
     }
     // Save a new snapshot without applying it to any previously recorded takes.
     @discardableResult func saveNamedSound(_ title: String) -> Bool {
