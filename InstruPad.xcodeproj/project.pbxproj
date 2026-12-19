@@ -30,6 +30,7 @@
 		000000000000000000000029 /* module.modulemap */ = {isa = PBXFileReference; explicitFileType = "sourcecode.module-map"; name = module.modulemap; path = Tools/Distribution/Modules/module.modulemap; sourceTree = SOURCE_ROOT; };
 		00000000000000000000002A /* Store.xcconfig */ = {isa = PBXFileReference; explicitFileType = "text.xcconfig"; name = Store.xcconfig; path = Tools/Distribution/Store.xcconfig; sourceTree = SOURCE_ROOT; };
 		00000000000000000000002B /* StoreInfo.plist */ = {isa = PBXFileReference; explicitFileType = "text.plist.xml"; name = StoreInfo.plist; path = Tools/Distribution/StoreInfo.plist; sourceTree = SOURCE_ROOT; };
+		00000000000000000000002C /* package-songs.sh */ = {isa = PBXFileReference; explicitFileType = text.script.sh; name = "package-songs.sh"; path = "Tools/Distribution/package-songs.sh"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -46,6 +47,7 @@
 				000000000000000000000029 /* module.modulemap */,
 				00000000000000000000002A /* Store.xcconfig */,
 				00000000000000000000002B /* StoreInfo.plist */,
+				00000000000000000000002C /* package-songs.sh */,
 				000000000000000000000007 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -83,6 +85,7 @@
 				000000000000000000000008 /* Sources */,
 				000000000000000000000009 /* Frameworks */,
 				00000000000000000000000A /* Resources */,
+				000000000000000000000011 /* Package example songs */,
 			);
 			buildRules = ();
 			dependencies = ();
@@ -137,6 +140,32 @@
 				000000000000000000000037 /* Privacy.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000011 /* Package example songs */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = (
+				"$(SRCROOT)/Tools/Distribution/package-songs.sh",
+				"$(SRCROOT)/Docs/Examples/Backshore.zip",
+				"$(SRCROOT)/Docs/Examples/HarborLights.zip",
+				"$(SRCROOT)/Docs/Examples/MoonPool.zip",
+				"$(SRCROOT)/Docs/Examples/SecondTide.zip",
+				"$(SRCROOT)/Docs/Examples/Strum.zip",
+			);
+			name = "Package example songs";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Songs/Backshore.instrupad",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Songs/HarborLights.instrupad",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Songs/MoonPool.instrupad",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Songs/SecondTide.instrupad",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Songs/FoamLines.instrupad",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Songs/SkipStone.instrupad",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "exec /bin/bash \"$SCRIPT_INPUT_FILE_0\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Songs\"\n";
+			showEnvVarsInLog = 0;
 		};
 /* End Build Phases */
 

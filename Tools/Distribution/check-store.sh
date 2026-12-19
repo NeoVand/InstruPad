@@ -61,6 +61,8 @@ done
 cmp "$root/Tools/Neural/MetalStudy/Gesture.metal" "$resources/Gesture.metal"
 cmp "$root/Tools/Distribution/Privacy.txt" "$resources/Privacy.txt"
 diff -qr -x .DS_Store "$root/Assets/Samples" "$resources/Samples"
+/bin/bash "$root/Tools/Distribution/package-songs.sh" "$tmp/Songs"
+diff -qr "$tmp/Songs" "$resources/Songs"
 
 echo "Local Store checks passed for $id"
 echo "$archive"

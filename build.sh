@@ -32,6 +32,7 @@ cp -X "$scratch/release/InstruPad" "$contents/MacOS/"
 cp -X Assets/Info.plist "$contents/"
 cp -X Assets/AppIcon.icns Assets/Ocean.metal Assets/Lagoon.jpg Assets/Current.png Tools/Neural/MetalStudy/Gesture.metal "$contents/Resources/"
 cp -RX Assets/Samples "$contents/Resources/"
+/bin/bash Tools/Distribution/package-songs.sh "$contents/Resources/Songs"
 
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --strict "$app"
