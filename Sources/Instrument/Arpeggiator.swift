@@ -128,11 +128,13 @@ struct ArpSettings: Equatable, Codable {
 /// performance. The audio callback does no scheduling or pattern building.
 struct Arpeggiator {
     private(set) var settings = ArpSettings()
-    private var transport = FlowTransport()
+    private var bpm = Double(FlowTransport().bpm)
+    private var clockAnchor: Double?
     private var inputs: [Hit] = []
     private var pressed = Set<Int>()
     private var layers: [Layer] = []
     private var anchor = 0.0
+    private var lastAttack = -Double.infinity
     private var upcoming = 0
     private var step = 0
     private var gateEnd: Double?
@@ -146,9 +148,15 @@ struct Arpeggiator {
     private(set) var score = [Double]()
     var running: Bool { !inputs.isEmpty }
     var playhead: Int? { running ? max(0, step - 1) : nil }
-    private var interval: Double { 60 / (Double(max(1, transport.bpm)) * Double(settings.rate.stepsPerBeat)) }
+    private var interval: Double { 60 / (bpm * Double(settings.rate.stepsPerBeat)) }
     private func time(_ index: Int) -> Double {
         anchor + (Double(index) + (index.isMultiple(of: 2) ? 0 : settings.shuffle)) * interval
+    }
+    /// Swing can delay an odd step into the current interval. Check that
+    /// step once, even if many bars elapsed between callbacks.
+    private func gridIndex(atOrAfter stamp: Double) -> Int {
+        let index = max(0, Int(floor((stamp - anchor) / interval)))
+        return time(index) < stamp ? index + 1 : index
     }
     var deadline: Double? {
         guard running else { return nil }
@@ -168,6 +176,7 @@ struct Arpeggiator {
     mutating func stop() -> [BeatEvent] {
         inputs.removeAll()
         pressed.removeAll()
+        lastAttack = -.infinity
         previousPitch = nil
         score.removeAll()
         step = 0
@@ -177,16 +186,22 @@ struct Arpeggiator {
     /// Hold remembers the full grip through a staggered release. A new grip
     /// after lifting every finger replaces it without resetting the clock.
     mutating func update(
-        _ next: ArpSettings, transport clock: FlowTransport, sources: [Hit], layers parts: [Layer],
-        blend: LayerBlend? = nil, at stamp: Double, serial: inout Int
+        _ next: ArpSettings, transport clock: FlowTransport, exactBPM: Double? = nil,
+        sources: [Hit], layers parts: [Layer], blend: LayerBlend? = nil, at stamp: Double, serial: inout Int
     ) -> [BeatEvent] {
         var events = [BeatEvent]()
         if settings.source != next.source || !next.enabled { events += stop() }
-        let timeChanged = transport != clock || next.rate != settings.rate || next.shuffle != settings.shuffle
+        // A latched Duet retains the fractional tempo it learned from
+        // attacks. Rounding it here would drift across a long held grip.
+        let tempo = exactBPM.flatMap { $0.isFinite && $0 >= 1 ? $0 : nil } ?? Double(max(1, clock.bpm))
+        let speedChanged = bpm != tempo
+        let timeChanged = speedChanged || clockAnchor != clock.anchor
+            || next.rate != settings.rate || next.shuffle != settings.shuffle
         let oldInterval = interval
         let oldNext = time(upcoming)
         settings = next
-        transport = clock
+        bpm = tempo
+        clockAnchor = clock.anchor
         guard next.enabled else { return events }
         let live = sources.filter(next.captures)
         let ids = Set(live.map(\.id))
@@ -213,15 +228,28 @@ struct Arpeggiator {
         } else if timeChanged {
             if let loop = clock.anchor {
                 anchor = loop
-                // Small phase corrections from an external MIDI clock can
-                // arrive on the exact step. Keep that deadline alive.
-                if abs(time(upcoming) - oldNext) > 0.45 * interval {
-                    upcoming = max(0, Int(floor((stamp - anchor) / interval)))
-                    while time(upcoming) < stamp + 0.002 { upcoming += 1 }
+                // Joining a latch or changing tempo can move a future
+                // step into the past. Keep small MIDI phase corrections
+                // and deadlines already due on the original clock.
+                let moved = time(upcoming)
+                let overtaken = (speedChanged || exactBPM != nil) && oldNext - stamp > 1e-6 && moved <= stamp
+                if abs(moved - oldNext) > 0.45 * interval || overtaken {
+                    upcoming = gridIndex(atOrAfter: max(stamp + 0.002, lastAttack + 0.34 * interval))
                 }
             } else {
                 let remaining = max(0, (oldNext - stamp) / oldInterval)
                 anchor += stamp + remaining * interval - time(upcoming)
+            }
+            if speedChanged && oldNext > stamp {
+                // Keep the open gate and any glide at the same musical
+                // phase while the tempo pivots around this instant.
+                let ratio = interval / oldInterval
+                if let end = gateEnd, end > stamp { gateEnd = stamp + (end - stamp) * ratio }
+                if let move = nextSlide, slideEnd > stamp {
+                    slideStart = stamp + (slideStart - stamp) * ratio
+                    slideEnd = stamp + (slideEnd - stamp) * ratio
+                    nextSlide = min(move, slideEnd)
+                }
             }
         }
         // Hold keeps each finger's depth. Follow the scene's mix even
@@ -301,11 +329,9 @@ struct Arpeggiator {
             let run = notes()
             guard !run.isEmpty else { return events + stop() }
             score = run.map(\.pitch)
-            // Late callbacks skip old deadlines rather than firing a burst.
-            let current = max(0, Int(floor((stamp - anchor) / interval)))
-            upcoming = current + 1
-            if current > 0 && time(current) > stamp { upcoming = current }
-            if time(upcoming) - stamp < 0.34 * interval { upcoming += 1 }
+            // Play once after a late callback and leave room for the attack.
+            lastAttack = stamp
+            upcoming = gridIndex(atOrAfter: stamp + 0.34 * interval)
             let index = step % run.count
             let selected = run[index]
             var hit = inputs[min(selected.index, inputs.count - 1)]

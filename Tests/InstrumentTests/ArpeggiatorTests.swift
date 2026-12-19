@@ -98,6 +98,106 @@ final class ArpeggiatorTests: XCTestCase {
         XCTAssertEqual(s.rate.stepsPerBeat, 3)
     }
 
+    func testFractionalClockJoinsALongRunningSwungGridWithoutDrift() throws {
+        var player = Arpeggiator(), serial = 101
+        let settings = ArpSettings(enabled: true, rate: .sixtyFourth, gate: 0.5, swing: 0.75)
+        let bpm = 127.375, anchor = 8_653.33
+        let interval = 60 / (bpm * 16)
+        let clock = FlowTransport(bpm: 127, anchor: anchor)
+        // Join after 2,048 beats, one fifth of a step past a downbeat.
+        let start = anchor + 32_768.2 * interval
+        let first = player.update(settings, transport: clock, exactBPM: bpm, sources: triad, layers: parts,
+                                  at: start, serial: &serial)
+        XCTAssertEqual(first.map(\.kind), [.on])
+        XCTAssertEqual(try XCTUnwrap(player.deadline), start + 0.525 * interval, accuracy: 1e-8)
+        for i in 32_769...32_896 {
+            let gate = try XCTUnwrap(player.deadline)
+            XCTAssertEqual(player.advance(at: gate, serial: &serial).map(\.kind), [.off])
+            let attack = try XCTUnwrap(player.deadline)
+            let offset = Double(i) + (i.isMultiple(of: 2) ? 0 : 0.25)
+            XCTAssertEqual(attack, anchor + offset * interval, accuracy: 1e-8)
+            XCTAssertEqual(player.advance(at: attack, serial: &serial).map(\.kind), [.on])
+            XCTAssertTrue(player.advance(at: attack, serial: &serial).isEmpty)
+        }
+    }
+
+    func testTempoPivotKeepsGlideAndGateAtTheirMusicalPhase() throws {
+        var player = Arpeggiator(), serial = 101
+        let settings = ArpSettings(enabled: true, rate: .quarter, gate: 0.8, swing: 0, glide: 0.5)
+        let slow = 95.75, fast = 177.125
+        let before = 60 / slow, after = 60 / fast
+        _ = player.update(settings, transport: FlowTransport(bpm: 96, anchor: 0), exactBPM: slow,
+                          sources: triad, layers: parts, at: 0, serial: &serial)
+        let second = try XCTUnwrap(player.advance(at: before, serial: &serial).last?.hit)
+        let pivot = 1.17 * before
+        _ = player.advance(at: pivot, serial: &serial)
+        let clock = FlowTransport(bpm: 177, anchor: pivot - 1.17 * after)
+        let edit = player.update(settings, transport: clock, exactBPM: fast, sources: triad, layers: parts,
+                                 at: pivot, serial: &serial)
+        XCTAssertTrue(edit.isEmpty)
+        let halfway = try XCTUnwrap(player.advance(at: pivot + 0.08 * after, serial: &serial).first)
+        XCTAssertEqual(halfway.kind, .move)
+        XCTAssertEqual(halfway.hit.id, second.id)
+        XCTAssertEqual(halfway.hit.pitch, 52, accuracy: 1e-8)
+        _ = player.advance(at: pivot + 0.34 * after, serial: &serial)
+        let gate = try XCTUnwrap(player.deadline)
+        XCTAssertEqual(gate, pivot + 0.63 * after, accuracy: 1e-8)
+        XCTAssertEqual(player.advance(at: gate, serial: &serial).map(\.kind), [.off])
+        XCTAssertEqual(try XCTUnwrap(player.deadline), pivot + 0.83 * after, accuracy: 1e-8)
+    }
+
+    func testJoiningAnEarlierLatchAtTheSameSpeedDoesNotTriggerAnExtraAttack() throws {
+        var player = Arpeggiator(), serial = 101
+        let settings = ArpSettings(enabled: true, gate: 1, swing: 0)
+        let start = player.update(settings, transport: tempo, sources: triad, layers: parts,
+                                  at: 0, serial: &serial)
+        let clock = FlowTransport(bpm: 120, anchor: -0.05)
+        let edit = player.update(settings, transport: clock, exactBPM: 120, sources: triad, layers: parts,
+                                 at: 0.22, serial: &serial)
+        XCTAssertTrue(edit.isEmpty)
+        XCTAssertEqual(player.sounding?.id, start.first?.hit.id)
+        XCTAssertEqual(player.advance(at: 0.25, serial: &serial).map(\.kind), [.off])
+        XCTAssertEqual(try XCTUnwrap(player.deadline), 0.45, accuracy: 1e-8)
+    }
+
+    func testSameRoundedTempoCannotReplayAPastDeadlineAndUnlatchPreservesPhase() throws {
+        var player = Arpeggiator(), serial = 101
+        let settings = ArpSettings(enabled: true, rate: .quarter, gate: 1, swing: 0)
+        let clock = FlowTransport(bpm: 120, anchor: 0)
+        let before = 60 / 119.9, after = 60 / 120.1
+        let first = player.update(settings, transport: clock, exactBPM: 119.9, sources: triad, layers: parts,
+                                  at: 100 * before, serial: &serial)
+        // The same beat-zero anchor now places step 101 just in the past.
+        let pivot = 100.95 * before
+        let edit = player.update(settings, transport: clock, exactBPM: 120.1, sources: triad, layers: parts,
+                                 at: pivot, serial: &serial)
+        XCTAssertTrue(edit.isEmpty)
+        XCTAssertEqual(player.sounding?.id, first.first?.hit.id)
+        let gate = try XCTUnwrap(player.deadline)
+        XCTAssertEqual(player.advance(at: gate, serial: &serial).map(\.kind), [.off])
+        XCTAssertEqual(try XCTUnwrap(player.deadline), 102 * after, accuracy: 1e-8)
+        let release = 101.25 * after
+        XCTAssertTrue(player.update(settings, transport: tempo, sources: triad, layers: parts,
+                                    at: release, serial: &serial).isEmpty)
+        XCTAssertEqual(try XCTUnwrap(player.deadline), release + 0.75 * 0.5, accuracy: 1e-8)
+    }
+
+    func testFastFractionalClockDropsBacklogAndSkipsAnImminentSwungStep() throws {
+        var player = Arpeggiator(), serial = 101
+        let settings = ArpSettings(enabled: true, rate: .sixtyFourth, gate: 0.8, swing: 0.9)
+        let bpm = 199.625, anchor = 1_000.0
+        let interval = 60 / (bpm * 16)
+        _ = player.update(settings, transport: FlowTransport(bpm: 200, anchor: anchor), exactBPM: bpm,
+                          sources: triad, layers: parts, at: anchor, serial: &serial)
+        let late = anchor + 1_000_001 * interval
+        XCTAssertEqual(player.advance(at: late, serial: &serial).map(\.kind), [.off, .on])
+        XCTAssertTrue(player.advance(at: late, serial: &serial).isEmpty)
+        let gate = try XCTUnwrap(player.deadline)
+        XCTAssertEqual(gate, late + 0.8 * interval, accuracy: 1e-8)
+        XCTAssertEqual(player.advance(at: gate, serial: &serial).map(\.kind), [.off])
+        XCTAssertEqual(try XCTUnwrap(player.deadline), anchor + 1_000_002 * interval, accuracy: 1e-8)
+    }
+
     func testHoldSurvivesStaggeredReleaseAndReplacesOnNewGrip() throws {
         var player = Arpeggiator(), serial = 101
         var s = ArpSettings(enabled: true, octaves: 1, hold: true, swing: 0)
