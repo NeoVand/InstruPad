@@ -24,7 +24,7 @@ struct TakeSummary {
         let length = Double(max(1, beats))
         var spans = [Span]()
         var active = [Int: Int]()
-        var rhythm = false, hasVoice = false
+        var rhythm = false, hasVoice = false, hasChords = false, hasMelody = false
         var low = Double.infinity, high = -Double.infinity
         for event in events where event.kind != .move || event.repeatAttack {
             let hit = event.hit
@@ -34,11 +34,19 @@ struct TakeSummary {
                 hasDuet = true
                 if let voice = event.partner { partner = voice }
                 if hit.flowPart == .rhythm { rhythm = true }
-            } else if !hasVoice {
-                // A chords-only stack can leave a silent touch in the take.
-                // Prefer the first player attack with an audible slot.
-                hasVoice = hit.layers.contains { $0.enabled && $0.gain > 0 }
-                if hasVoice || lead == nil { lead = hit }
+            } else {
+                // The first downbeat is often a number key. If a melody
+                // follows, name the take for that instrument. Never let
+                // a touch with all its slots routed away steal the title.
+                let audible = hit.layers.contains { $0.enabled && $0.gain > 0 }
+                if lead == nil || (audible && (!hasVoice || (!hasMelody && hit.playbackInput != .chords))) {
+                    lead = hit
+                }
+                if audible {
+                    hasVoice = true
+                    if hit.playbackInput == .chords { hasChords = true }
+                    else { hasMelody = true }
+                }
             }
             low = min(low, hit.pitch)
             high = max(high, hit.pitch)
@@ -52,6 +60,7 @@ struct TakeSummary {
             default: role = "Keys"
             }
             if lead.arpeggiated == true { role = "Arp" }
+            if hasMelody && hasChords { role = hasDuet ? "Mix" : role + " + chords" }
             if hasDuet { role += " + Duet" }
         } else {
             role = rhythm ? "Duet rhythm" : "Duet"

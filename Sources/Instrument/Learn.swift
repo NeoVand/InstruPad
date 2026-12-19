@@ -108,9 +108,9 @@ enum Lesson: String, CaseIterable {
             ]
         case .loop:
             return [
-                ("M", "Start the metronome. For a fresh loop choose two bars and count four beats in each."),
-                ("R   P", "Arm with R, then start with P. Play a chord in each bar. During playback, R queues another take."),
-                ("⌘Z", "Undo one take. Bring it back with ⇧⌘Z. Press P to pause and resume, or click Stop to rewind."),
+                ("M   R", "Start the metronome. Choose two bars, arm with R and play a chord in each bar. Press P to pause or resume."),
+                ("⌘T", "In Controls, open the mixer and choose Add Duet. Try Percussion with Sway. Compare with Preview, then Add take."),
+                ("⌘Z", "Undo one take. Bring it back with ⇧⌘Z. During playback, R queues your next take."),
             ]
         case .discover:
             return [

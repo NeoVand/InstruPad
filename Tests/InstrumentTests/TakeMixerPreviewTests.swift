@@ -27,6 +27,32 @@ import XCTest
         XCTAssertEqual(drums.title(selected), "Duet rhythm")
     }
 
+    func testChordDownbeatDoesNotHideTheMelodyInAMixedTake() {
+        let hit = Hit(id: 1, pitch: 68, velocity: 0.7, pressure: 0.6, slide: 0.5, x: 0.6,
+                      layers: [Layer(18, 0.7)], input: .pad)
+        var chord = hit
+        chord.input = .chords
+        chord.layers = [Layer(17, 0.5)]
+        var silent = hit
+        silent.layers = [Layer(18, 0.7, on: false)]
+        func summary(_ voices: [Hit]) -> TakeSummary {
+            var beat = 0.0
+            var score = [BeatEvent]()
+            for note in voices {
+                score.append(BeatEvent(beat: beat, kind: .on, hit: note))
+                beat += 0.75
+                score.append(BeatEvent(beat: beat, kind: .off, hit: note))
+            }
+            return TakeSummary(score, beats: 4)
+        }
+        for combined in [summary([chord, hit]), summary([hit, chord]), summary([silent, chord, hit])] {
+            XCTAssertEqual(combined.role, "Touch + chords")
+            XCTAssertEqual(combined.title(PlaybackSound()), "Silk")
+        }
+        XCTAssertEqual(summary([silent, chord]).title(PlaybackSound()), "Upright")
+        XCTAssertEqual(summary([chord, silent]).role, "Chords")
+    }
+
     /// PAD_PANEL_PREVIEW=1 swift test --filter TakeMixerPreviewTests
     func testTakeMixerPreviews() async throws {
         guard ProcessInfo.processInfo.environment["PAD_PANEL_PREVIEW"] == "1" else { return }
