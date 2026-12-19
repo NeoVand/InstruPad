@@ -3,7 +3,8 @@ import Resonator
 import XCTest
 @testable import Instrument
 
-/// Real stereo bounces, with no Studio, preference store or audio device.
+/// Real offline stereo bounces. Only the performance round trip needs a
+/// Studio, with private settings and no audio, MIDI or session startup.
 @MainActor final class TakeAudioTests: XCTestCase {
     private let map = Keymap(root: 2, scale: .major)
 
@@ -20,8 +21,11 @@ import XCTest
     private func note(_ id: Int, _ pitch: Int, at beat: Double, length: Double,
                       layers: [Layer], pressure: Double = 0.64, input: Routing = .keys,
                       part: FlowPart? = nil) -> [BeatEvent] {
+        var voices = layers
+        for i in voices.indices where !voices[i].route.allows(input) { voices[i].enabled = false }
         let hit = Hit(id: id, pitch: Double(pitch), velocity: 0.74, pressure: pressure, slide: 0.53,
-                      x: 0.50, layers: layers, source: map, input: input, flowPart: part,
+                      x: map.chordLane(for: pitch).map(map.center) ?? 0.5,
+                      layers: voices, source: map, input: input, flowPart: part,
                       chordLevel: input == .chords && part == nil ? 0.80 : nil,
                       flowMix: part == nil ? nil : 0.60)
         return [BeatEvent(beat: beat, kind: .on, hit: hit),
@@ -133,48 +137,103 @@ import XCTest
         try XCTUnwrap(SynthBank.scenes.first { $0.name == name })
     }
 
-    /// PAD_TAKE_AUDIO=1 swift test -c release --filter TakeAudioTests
-    /// Four bars of a single performance. Only the take mixer changes.
-    func testListenToTheSamePhraseFourWays() throws {
-        guard ProcessInfo.processInfo.environment["PAD_TAKE_AUDIO"] == "1" else { return }
-        try withLooper { loop in
-            loop.bars = 4
-            loop.bpm = 96
-            let keys = try scene("Moon Pool")
-            let bass = try scene("Undercurrent")
-            let lead = try scene("Wind Harp")
-            var broken = [BeatEvent](), roots = [BeatEvent]()
-            // Bm7, Gmaj7, Dmaj9, A7. Leave an eighth free before the turnaround.
-            let chords = [[54, 57, 59, 62], [55, 59, 62, 66], [52, 54, 57, 61], [52, 55, 57, 61]]
-            for bar in chords.indices {
-                let start = Double(bar * 4)
-                let root = [47, 43, 50, 45][bar]
-                roots += note(200 + bar, root, at: start + 0.025, length: bar == 3 ? 2.42 : 3.18,
-                              layers: bass.layers, pressure: 0.45)
-                for (i, key) in [0, 2, 1, 3, 2, 1, 3, 2].enumerated() where bar != 3 || i < 7 {
-                    let beat = start + Double(i) / 2 + (i.isMultiple(of: 2) ? 0 : 0.022)
-                    broken += note(100 + bar * 8 + i, chords[bar][key], at: beat, length: 0.42,
-                                   layers: keys.layers, pressure: i.isMultiple(of: 4) ? 0.63 : 0.49, input: .chords)
-                }
-            }
-            loop.load([broken, roots, melody(lead, bpm: loop.bpm)], persist: false)
-            var controls = keys.parameters(bpm: loop.bpm, volume: 0.72)
-            controls.chords = 0.51
-            @MainActor func listen(_ name: String) throws {
-                let audio = try render(loop, controls, name: name)
-                print("Take \(name) RMS \(20 * log10(audio.rms)) dBFS, peak \(audio.peak)")
-                XCTAssertGreaterThan(audio.rms, 0.004)
-                XCTAssertLessThanOrEqual(audio.peak, 0.781)
-            }
-            try listen("All")
-            loop.setTakeMix(TakeMix(solo: true), at: 2)
-            try listen("Solo")
-            loop.setTakeMix(TakeMix(muted: true), at: 2)
-            try listen("MinusLead")
-            loop.resetTakeMix()
-            loop.setTakeScene(try scene("Paper Lantern"), at: 2)
-            try listen("Revoiced")
+    private func emptyStudio() throws -> Studio {
+        let suite = "TakeAudioTests." + UUID().uuidString
+        let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        addTeardownBlock {
+            UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: folder)
         }
+        let studio = Studio(preferences: prefs, loopFile: folder.appendingPathComponent("current.loop"))
+        studio.loop.onSave = {}
+        return studio
+    }
+
+    private func harborLights() throws -> Studio {
+        let song = try emptyStudio()
+        let keys = try scene("Moon Pool")
+        let lead = try scene("Wind Harp")
+        var bass = try scene("Undercurrent")
+        // Keep the bass on visible keyboard lanes. Put the extra octave
+        // below the keys in the layers so the sounding notes stay intact.
+        for i in bass.layers.indices { bass.layers[i].octave -= 1 }
+        song.loop.bars = 4
+        song.loop.bpm = 96
+        song.keymap = map
+        song.splitOctaves = true
+        song.select(keys)
+        song.volume = 0.72
+        song.chordMix = 0.51
+        var broken = [BeatEvent](), roots = [BeatEvent]()
+        // Bm7, Gmaj7, Dmaj9, A7. Leave an eighth free before the turnaround.
+        let chords = [[54, 57, 59, 62], [55, 59, 62, 66], [52, 54, 57, 61], [52, 55, 57, 61]]
+        for bar in chords.indices {
+            let start = Double(bar * 4)
+            let root = [59, 55, 62, 57][bar]
+            roots += note(200 + bar, root, at: start + 0.025, length: bar == 3 ? 2.42 : 3.18,
+                          layers: bass.layers, pressure: 0.45)
+            for (i, key) in [0, 2, 1, 3, 2, 1, 3, 2].enumerated() where bar != 3 || i < 7 {
+                let beat = start + Double(i) / 2 + (i.isMultiple(of: 2) ? 0 : 0.022)
+                broken += note(100 + bar * 8 + i, chords[bar][key], at: beat, length: 0.42,
+                               layers: keys.layers, pressure: i.isMultiple(of: 4) ? 0.63 : 0.49, input: .chords)
+            }
+        }
+        song.loop.load([broken, roots, melody(lead, bpm: song.loop.bpm)], persist: false)
+        return song
+    }
+
+    /// PAD_TAKE_AUDIO=1 swift test -c release --filter TakeAudioTests
+    /// Compare independent exports before and after reopening the editable
+    /// performance. Then change just the reopened take mixer for listening.
+    func testHarborLightsRestoresByteExactAudio() throws {
+        let keep = ProcessInfo.processInfo.environment["PAD_TAKE_AUDIO"] == "1"
+        let song = try harborLights()
+        defer { song.panic() }
+        let reference = try render(song.loop, song.exportParameters, name: keep ? "All" : nil)
+        let file = try PerformanceFile(song)
+        let restored = try emptyStudio()
+        defer { restored.panic() }
+        if keep {
+            let url = URL(fileURLWithPath: ".build/HarborLights.instrupad")
+            try file.write(to: url)
+            try restored.restorePerformance(PerformanceFile.read(from: url))
+        } else {
+            try restored.restorePerformance(PerformanceFile.decode(JSONEncoder().encode(file)))
+        }
+        let loop = restored.loop
+        XCTAssertEqual(restored.keymap, map)
+        XCTAssertTrue(restored.splitOctaves)
+        XCTAssertEqual(restored.scene, try scene("Moon Pool"))
+        XCTAssertEqual(loop.bpm, 96)
+        XCTAssertEqual(loop.bars, 4)
+        let tracks = loop.snapshot()
+        XCTAssertEqual(tracks.map { $0.filter { $0.kind == .on }.count }, [31, 4, 14])
+        for (track, input) in zip(tracks, [Routing.chords, .keys, .pad]) {
+            for event in track where event.kind == .on {
+                let hit = event.hit
+                XCTAssertEqual(hit.playbackInput, input)
+                XCTAssertEqual(hit.upperRow == true, input == .pad)
+                XCTAssertTrue(hit.layers.allSatisfy { !$0.enabled || $0.route.allows(input) })
+                XCTAssertEqual(map.pitch(map.index(hit.x)) + (input == .pad ? 12 : 0), Int(hit.pitch.rounded()))
+            }
+        }
+        let controls = restored.exportParameters
+        XCTAssertTrue(try render(loop, controls).bytes == reference.bytes)
+        guard keep else { return }
+        @MainActor func check(_ name: String, _ audio: Audio) {
+            print("Take \(name) RMS \(20 * log10(audio.rms)) dBFS, peak \(audio.peak)")
+            XCTAssertGreaterThan(audio.rms, 0.004)
+            XCTAssertLessThanOrEqual(audio.peak, 0.781)
+        }
+        check("All", reference)
+        loop.setTakeMix(TakeMix(solo: true), at: 2)
+        check("Solo", try render(loop, controls, name: "Solo"))
+        loop.setTakeMix(TakeMix(muted: true), at: 2)
+        check("MinusLead", try render(loop, controls, name: "MinusLead"))
+        loop.resetTakeMix()
+        loop.setTakeScene(try scene("Paper Lantern"), at: 2)
+        check("Revoiced", try render(loop, controls, name: "Revoiced"))
     }
 
     private func melody(_ scene: Scene, bpm: Int) -> [BeatEvent] {
